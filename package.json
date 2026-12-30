@@ -1,7 +1,7 @@
 {
   "name": "pctv-home",
   "productName": "PCTV Home",
-  "version": "1.0.0",
+  "version": "2.1.0",
   "description": "Turn any Windows PC or Mac into a smart-TV: a big-screen home screen for your streaming apps, controlled from your phone.",
   "main": "src/main/main.js",
   "author": {
@@ -37,7 +37,7 @@
     "server": "node src/server/cli.js",
     "server:kiosk": "node src/server/cli.js --kiosk",
     "test": "node --test --test-force-exit test/*.test.js",
-    "icons": "node scripts/make-icons.js",
+    "icons": "python3 scripts/make-icons.py",
     "dist": "electron-builder",
     "dist:win": "electron-builder --win nsis",
     "dist:store": "electron-builder --win appx",
@@ -45,6 +45,7 @@
     "dist:linux-dir": "electron-builder --linux dir"
   },
   "dependencies": {
+    "electron-updater": "^6.8.9",
     "express": "^4.21.2",
     "koffi": "^2.16.3",
     "qrcode": "^1.5.4",

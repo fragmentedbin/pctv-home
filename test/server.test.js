@@ -40,13 +40,35 @@ test('tiles: defaults, add, delete', async () => {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ name: 'Example', url: 'example.com' }),
   })).json();
-  assert.equal(add.url, 'https://example.com');
+  assert.equal(add.url, 'https://example.com/');
   await fetch(`${base}/api/tiles/${add.id}`, { method: 'DELETE' });
   const after = await (await fetch(`${base}/api/tiles`)).json();
   assert.ok(!after.some(t => t.id === add.id));
-  // built-ins can't be deleted
+  // reorder
+  const ids = l => l.map(t => t.id);
+  const post = (u, b) => fetch(base + u, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) });
+  await post('/api/tiles/netflix/move', { to: 0 });
+  assert.equal(ids(await (await fetch(`${base}/api/tiles`)).json())[0], 'netflix');
+  await post('/api/tiles/netflix/move', { by: 1 });
+  assert.equal(ids(await (await fetch(`${base}/api/tiles`)).json())[1], 'netflix');
+  // built-ins can be removed too, and reset brings them back
   await fetch(`${base}/api/tiles/netflix`, { method: 'DELETE' });
-  assert.ok((await (await fetch(`${base}/api/tiles`)).json()).some(t => t.id === 'netflix'));
+  assert.ok(!(await (await fetch(`${base}/api/tiles`)).json()).some(t => t.id === 'netflix'));
+  await post('/api/tiles/reset', {});
+  assert.equal(ids(await (await fetch(`${base}/api/tiles`)).json())[1], 'netflix');
+});
+
+test('typed addresses work like a browser address bar', () => {
+  const { resolveAddress: r } = require('../src/server/lib/address');
+  assert.equal(r('google'), 'https://www.google.com/search?q=google');
+  assert.equal(r('google', { shortcut: true }), 'https://google.com/');
+  assert.equal(r('Google.com'), 'https://google.com/');
+  assert.equal(r('netflix.com/browse'), 'https://netflix.com/browse');
+  assert.equal(r('detik.co.id'), 'https://detik.co.id/');
+  assert.equal(r('lofi hip hop'), 'https://www.google.com/search?q=lofi%20hip%20hop');
+  assert.equal(r('192.168.1.5:8080'), 'http://192.168.1.5:8080/');
+  assert.equal(r('javascript:alert(1)'), 'https://www.google.com/search?q=javascript%3Aalert(1)');
+  assert.equal(r('  '), null);
 });
 
 test('invalid tile url is rejected', async () => {
@@ -67,4 +89,7 @@ test('websocket hello', async () => {
 test('injected page scripts compile', () => {
   // these are injected into web pages as strings; make sure they're valid JS
   new Function(require('../src/server/lib/tv-nav'));
+  const { FOCUS_SCRIPT } = require('../src/server/lib/browser');
+  for (const mode of ['auto', 'zoom', 'stretch', 'fit']) new Function(FOCUS_SCRIPT.replace('__PCTV_YT_MODE__', mode));
+  new Function(require('../src/server/lib/yt-tv')({ browserVersion: '141.0.0.0', version: '1.0.0' }));
 });

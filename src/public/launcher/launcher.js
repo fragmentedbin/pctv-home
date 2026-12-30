@@ -3,18 +3,24 @@
   const row = $('#tiles');
   const addDlg = $('#addDlg');
   const delDlg = $('#delDlg');
+  const screenDlg = $('#screenDlg');
+  const optDlg = $('#optDlg');
   const DEFAULT_COLOR = '#2b2f3a';
   const COLORS = [DEFAULT_COLOR, '#1db954', '#e50914', '#1f80e0', '#7b2cbf', '#ff6d00', '#00897b', '#c2185b'];
 
   let tiles = [];
+  let saverOn = false;   // the screensaver is showing: background work pauses
   let focused = null;
   let lastMainFocus = 0;
   let pendingDelete = null;
+  let optTile = null;    // tile whose options are open
+  let movingId = null;   // tile being moved with ← →
   let addColor = COLORS[0];
   const look = {}; // per tile id: { icon: url|null, plate: bool, accent, color }
 
   // ---------- clock ----------
   function tick() {
+    if (saverOn) return;
     const d = new Date();
     $('#clock').textContent = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     $('#date').textContent = d.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' });
@@ -119,8 +125,9 @@
       };
       img.src = `/api/icon/${t.id}`;
     }
-    el.addEventListener('click', () => openTile(t));
-    el.addEventListener('contextmenu', e => { e.preventDefault(); askDelete(t); });
+    if (t.id === movingId) el.classList.add('moving');
+    el.addEventListener('click', () => (movingId ? endMove() : openTile(t)));
+    el.addEventListener('contextmenu', e => { e.preventDefault(); openOptions(t); });
     return el;
   }
 
@@ -169,7 +176,7 @@
       if (t.tv) meta.push('<i class="sep"></i><span class="badge">TV mode</span>');
       if (!t.builtin) meta.push('<i class="sep"></i><span>Press <kbd>Del</kbd> to remove</span>');
       $('#heroMeta').innerHTML = meta.join('');
-      $('#heroCta').innerHTML = '<kbd>OK</kbd><span>to open</span>';
+      $('#heroCta').innerHTML = '<kbd>OK</kbd><span>to open</span><span class="cta-sep"></span><kbd>Hold OK</kbd><span>for options</span>';
     } else {
       $('#heroKicker').textContent = 'Customize';
       $('#heroTitle').textContent = 'Add an app';
@@ -179,9 +186,10 @@
   }
 
   // ---------- focus / spatial navigation ----------
-  const activeLayer = () => (!addDlg.hidden ? addDlg : !delDlg.hidden ? delDlg : $('#main'));
+  const activeLayer = () => (!addDlg.hidden ? addDlg : !delDlg.hidden ? delDlg : !screenDlg.hidden ? screenDlg : !optDlg.hidden ? optDlg : $('#main'));
+  const visible = el => el.getClientRects().length > 0; // hidden chips must not steal the focus
   const layerItems = () => activeLayer() === $('#main')
-    ? [...document.querySelectorAll('.top .focusable'), ...$('#main').querySelectorAll('.focusable')]
+    ? [...document.querySelectorAll('.top .focusable'), ...document.querySelectorAll('#np:not([hidden]) .focusable'), ...$('#main').querySelectorAll('.focusable')].filter(visible)
     : [...activeLayer().querySelectorAll('.focusable')];
 
   function setFocus(el) {
@@ -273,7 +281,7 @@
       s.tabIndex = -1;
       s.style.background = c;
       s.dataset.color = c;
-      s.title = c === DEFAULT_COLOR ? 'Auto (from icon)' : c;
+      s.setAttribute('aria-label', c === DEFAULT_COLOR ? 'Auto (from icon)' : c); // aria-label: no hover tooltip
       s.addEventListener('click', () => { addColor = c; box.querySelectorAll('.swatch').forEach(x => x.classList.toggle('sel', x.dataset.color === c)); });
       return s;
     }));
@@ -285,14 +293,67 @@
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name: $('#fName').value, url, color: addColor, tv: $('#fTv').checked }),
     });
-    if (!r.ok) { toast('That web address looks invalid'); return setFocus($('#fUrl')); }
+    if (!r.ok) { toast('Type a web address or something to search'); return setFocus($('#fUrl')); }
     closeDialogs();
     lastMainFocus = document.querySelectorAll('.top .focusable').length + tiles.length; // the new tile
     await loadTiles();
     toast('App added');
   }
+  // ---------- app options: open / move / remove ----------
+  function openOptions(t) {
+    if (!t || movingId) return;
+    optTile = t;
+    $('#optTitle').textContent = t.name;
+    optDlg.hidden = false;
+    setFocus($('#optOpen'));
+  }
+  function focusedTile() {
+    const i = focused?.dataset.index;
+    return i !== undefined && focused.classList.contains('tile') ? tiles[+i] : null;
+  }
+  function startMove(t) {
+    optDlg.hidden = true;
+    movingId = t.id;
+    document.body.classList.add('moving-mode');
+    render();
+    setFocus(row.querySelector('.tile.moving'));
+    toast('Use ← → to move it, OK when done');
+  }
+  function shiftMoving(dir) {
+    const from = tiles.findIndex(t => t.id === movingId);
+    const to = from + dir;
+    if (from < 0 || to < 0 || to >= tiles.length) return;
+    const [t] = tiles.splice(from, 1); tiles.splice(to, 0, t);
+    render();
+    setFocus(row.querySelector('.tile.moving'));
+    fetch(`/api/tiles/${t.id}/move`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ to }) });
+  }
+  function endMove() {
+    if (!movingId) return;
+    movingId = null;
+    document.body.classList.remove('moving-mode');
+    row.querySelector('.tile.moving')?.classList.remove('moving');
+    toast('Saved');
+  }
+  $('#optOpen').addEventListener('click', () => { const t = optTile; closeDialogs(); if (t) openTile(t); });
+  $('#optMove').addEventListener('click', () => optTile && startMove(optTile));
+  $('#optRemove').addEventListener('click', () => { const t = optTile; optDlg.hidden = true; askDelete(t); });
+  $('#optCancel').addEventListener('click', closeDialogs);
+
+  $('#addOpen').addEventListener('click', async () => {
+    const url = $('#fUrl').value.trim();
+    if (!url) return setFocus($('#fUrl'));
+    const r = await fetch('/api/open-url', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url, tv: $('#fTv').checked }),
+    }).catch(() => null);
+    if (!r || !r.ok) { toast('Type a web address or something to search'); return setFocus($('#fUrl')); }
+    const j = await r.json();
+    closeDialogs();
+    if (!j.ok) location.href = j.url; // no DevTools connection: plain navigation
+  });
+
   function askDelete(t) {
-    if (!t || t.builtin) return;
+    if (!t) return;
     pendingDelete = t;
     $('#delTitle').textContent = `Remove “${t.name}”?`;
     delDlg.hidden = false;
@@ -307,16 +368,69 @@
     if (name) toast(`“${name}” removed`);
   }
   function closeDialogs() {
-    addDlg.hidden = true; delDlg.hidden = true;
+    addDlg.hidden = true; delDlg.hidden = true; screenDlg.hidden = true; optDlg.hidden = true;
     const items = layerItems();
     setFocus(items[Math.min(lastMainFocus, items.length - 1)]);
   }
+
+  // ---------- screen picker (2+ displays) ----------
+  let displays = [];
+  async function loadDisplays() {
+    if (saverOn) return;
+    try { displays = await (await fetch('/api/displays')).json(); } catch { displays = []; }
+    const btn = $('#screenBtn');
+    btn.hidden = displays.length < 2;
+    const cur = displays.find(d => d.current);
+    if (cur) $('#screenBtnText').textContent = cur.name;
+  }
+  function openScreens() {
+    const icon = d => d.internal
+      ? '<svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M2 19h20"/></svg>'
+      : '<svg viewBox="0 0 24 24"><rect x="2.5" y="4" width="19" height="13" rx="2"/><path d="M9 21h6M12 17v4"/></svg>';
+    $('#screenList').replaceChildren(...displays.map(d => {
+      const b = document.createElement('button');
+      b.className = 'screen-opt focusable';
+      b.innerHTML = `${icon(d)}<span><b></b><small>${d.width} × ${d.height}${d.primary ? ' · main display' : ''}</small></span>${d.current ? '<span class="tag">Now</span>' : ''}`;
+      b.querySelector('b').textContent = d.name;
+      b.addEventListener('click', () => moveTo(d));
+      return b;
+    }));
+    screenDlg.hidden = false;
+    const items = [...screenDlg.querySelectorAll('.screen-opt')];
+    setFocus(items.find((_, i) => displays[i].current) || items[0]);
+  }
+  async function moveTo(d) {
+    closeDialogs();
+    if (d.current) return;
+    toast(`Moving TV Home to ${d.name}…`);
+    try {
+      const r = await (await fetch('/api/displays', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: d.id }) })).json();
+      if (r.error) toast(r.error);
+    } catch {}
+  }
+  $('#screenBtn').addEventListener('click', openScreens);
+  $('#screenCancel').addEventListener('click', closeDialogs);
+  loadDisplays(); setInterval(loadDisplays, 5000);
 
   $('#restartBtn').addEventListener('click', async () => {
     toast('Restarting launcher…');
     try {
       const r = await (await fetch('/api/sys', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ a: 'restart-app' }) })).json();
       if (!r.ok) toast(r.msg);
+    } catch {}
+  });
+
+  // ---------- incognito ----------
+  function setIncognito(on) {
+    document.body.classList.toggle('incognito', !!on);
+    $('#incogBtn').dataset.state = on ? 'on' : 'off';
+    $('#incogText').textContent = on ? 'Exit incognito' : 'Incognito';
+  }
+  $('#incogBtn').addEventListener('click', async () => {
+    const on = $('#incogBtn').dataset.state !== 'on';
+    toast(on ? 'Starting incognito… nothing will be saved' : 'Leaving incognito…');
+    try { // the browser restarts, so this page usually goes away before the reply
+      await fetch('/api/sys', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ a: on ? 'incognito-on' : 'incognito-off' }) });
     } catch {}
   });
 
@@ -331,6 +445,7 @@
     return `<svg class="bat-ico" viewBox="0 0 26 18"><rect x="1" y="2" width="20" height="14" rx="3"/><path d="M23.5 7v4"/><rect class="lvl" x="3.5" y="4.5" width="${w}" height="9" rx="1.2"/>${charging ? '<path d="M12.5 3.5l-3 6h3l-1.5 5 4-6.5h-3l1.5-4.5z" fill="#0a0b0f" stroke="none"/>' : ''}</svg>`;
   }
   function renderStats(st) {
+    if (saverOn) return; // nobody is looking; the next update after waking redraws it
     const n = st.net || {}, b = st.battery || {};
     const nc = $('#netChip');
     nc.hidden = false;
@@ -338,8 +453,7 @@
     if (n.type === 'none') nc.innerHTML = `${wifiIcon(0)}<b>Offline</b>`;
     else {
       const name = n.type === 'wifi' ? (n.ssid || 'Wi-Fi') : 'Ethernet';
-      const sig = n.type === 'wifi' && n.signal != null ? `<span class="dim">${n.signal}%</span>` : '';
-      nc.innerHTML = `${n.type === 'wifi' ? wifiIcon(n.signal) : '<svg viewBox="0 0 24 24"><rect x="4" y="9" width="16" height="10" rx="2"/><path d="M8 9V5h8v4M9 13v2M12 13v2M15 13v2"/></svg>'}<b>${name.replace(/[<>&]/g, '')}</b>${sig}<span class="ping ${pingClass(ping)}">${ping == null ? '—' : ping + ' ms'}</span>`;
+      nc.innerHTML = `${n.type === 'wifi' ? wifiIcon(n.signal) : '<svg viewBox="0 0 24 24"><rect x="4" y="9" width="16" height="10" rx="2"/><path d="M8 9V5h8v4M9 13v2M12 13v2M15 13v2"/></svg>'}<b>${name.replace(/[<>&]/g, '')}</b><span class="ping ${pingClass(ping)}">${ping == null ? '—' : ping + ' ms'}</span>`;
     }
     const bc = $('#batChip');
     bc.hidden = !b.present;
@@ -350,6 +464,51 @@
     }
   }
 
+
+  // ---------- background playback ("Now playing") ----------
+  const npPost = a => fetch('/api/nowplaying/' + a, { method: 'POST' }).then(r => r.json()).catch(() => ({ ok: false }));
+  function renderNowPlaying(np) {
+    nowPlaying = np;
+    const box = $('#np'), was = !box.hidden;
+    box.hidden = !np;
+    if (!np) {
+      if (was && focused && box.contains(focused)) setFocus(layerItems().find(e => e.classList.contains('tile')) || layerItems()[0]);
+      return;
+    }
+    $('#npState').textContent = np.playing ? 'Now playing' : 'Paused';
+    $('#npApp').textContent = np.app || '';
+    $('#npTitle').textContent = np.title || '';
+    $('#npArtist').textContent = np.artist || '';
+    $('#npToggleText').textContent = np.playing ? 'Pause' : 'Play';
+    box.classList.toggle('paused', !np.playing);
+    const art = $('#npArt');
+    art.style.backgroundImage = np.art ? `url("${String(np.art).replace(/"/g, '%22')}")` : '';
+    art.classList.toggle('has-art', !!np.art);
+  }
+  $('#npToggle').addEventListener('click', () => npPost('toggle'));
+  $('#npOpen').addEventListener('click', async () => { const r = await npPost('resume'); if (!r.ok) toast('That app is no longer open'); });
+  $('#npStop').addEventListener('click', async () => { await npPost('stop'); toast('Stopped'); });
+
+  // ---------- app updates ----------
+  const sysPost = a => fetch('/api/sys', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ a }) }).then(r => r.json());
+  function renderUpdate(u) {
+    const b = $('#updateBtn'), st = u && u.status;
+    const show = ['ready', 'available', 'downloading', 'error'].includes(st) && (st !== 'error' || u.version);
+    b.hidden = !show;
+    if (!show) return;
+    b.dataset.state = st;
+    b.disabled = st === 'downloading';
+    $('#updateText').textContent = st === 'ready' ? `Restart to update · v${u.version}`
+      : st === 'available' ? (u.canInstall ? `Update to v${u.version}` : `v${u.version} available`)
+      : st === 'downloading' ? `Updating… ${u.percent}%` : 'Update failed · retry';
+  }
+  $('#updateBtn').addEventListener('click', async () => {
+    const st = $('#updateBtn').dataset.state;
+    if (st === 'downloading') return;
+    toast(st === 'ready' ? 'Restarting to install the update…' : st === 'error' ? 'Checking again…' : 'Starting the update…');
+    try { const r = await sysPost(st === 'error' ? 'update-check' : 'update-install'); if (!r.ok) toast(r.msg); } catch {}
+  });
+
   $('#addSave').addEventListener('click', saveAdd);
   $('#addCancel').addEventListener('click', closeDialogs);
   $('#delYes').addEventListener('click', confirmDelete);
@@ -359,7 +518,17 @@
   // ---------- keyboard ----------
   document.addEventListener('keydown', e => {
     const inInput = e.target.tagName === 'INPUT' && e.target.type !== 'checkbox';
+    if (movingId) { // moving an app: ← → place it, anything else finishes
+      e.preventDefault();
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') shiftMoving(e.key === 'ArrowLeft' ? -1 : 1);
+      else if (['Enter', 'Escape', 'Backspace', 'ArrowUp', 'ArrowDown'].includes(e.key)) endMove();
+      return;
+    }
     switch (e.key) {
+      case 'ContextMenu':
+        e.preventDefault();
+        if (activeLayer() === $('#main')) openOptions(focusedTile());
+        break;
       case 'ArrowUp': case 'ArrowDown':
         e.preventDefault(); move(e.key); break;
       case 'ArrowLeft': case 'ArrowRight':
@@ -378,17 +547,32 @@
       case 'Delete': {
         if (inInput || activeLayer() !== $('#main')) return;
         const i = focused?.dataset.index;
-        if (i !== undefined) askDelete(tiles[+i]);
+        if (i !== undefined && focused.classList.contains('tile')) askDelete(tiles[+i]);
         break;
       }
     }
   });
 
   // ---------- live updates ----------
-  function setRemotes(n) {
-    $('#remoteChip').dataset.state = n > 0 ? 'on' : 'off';
-    $('#remoteChipText').textContent = n > 0 ? (n === 1 ? 'Remote connected' : `${n} remotes connected`) : 'No remote';
+  // The QR code lets anyone on the Wi-Fi pair a phone, so it hides once a remote is connected.
+  // The "Remote connected" chip brings it back (click / OK on it) when someone else wants to join.
+  let remoteN = 0, qrPinned = false;
+  function updateQr() {
+    const chip = $('#remoteChip');
+    $('#qrCard').hidden = remoteN > 0 && !qrPinned;
+    chip.classList.toggle('focusable', remoteN > 0);
+    chip.tabIndex = remoteN > 0 ? 0 : -1;
+    chip.setAttribute('aria-label', remoteN > 0 ? (qrPinned ? 'Hide the pairing QR code' : 'Show the pairing QR code') : 'Remote');
+    if (remoteN === 0 && focused === chip) setFocus(layerItems()[0]);
   }
+  function setRemotes(n) {
+    if (n === 0 || remoteN === 0) qrPinned = false; // a fresh connection hides the QR again
+    remoteN = n;
+    $('#remoteChip').dataset.state = n > 0 ? 'on' : 'off';
+    $('#remoteChipText').textContent = n > 1 ? `${n} remotes` : n === 1 ? 'Remote connected' : 'No remote';
+    updateQr();
+  }
+  $('#remoteChip').addEventListener('click', () => { if (remoteN > 0) { qrPinned = !qrPinned; updateQr(); } });
   let bootId = null;
   function connectWs() {
     const ws = new WebSocket(`ws://${location.host}/ws`);
@@ -398,7 +582,16 @@
       if (m.t === 'remotes') setRemotes(m.n);
       if (m.t === 'restarting') toast('Restarting launcher…');
       if (m.t === 'stats') renderStats(m);
+      if (m.t === 'update') renderUpdate(m);
+      if (m.t === 'nowplaying') renderNowPlaying(m.np);
       if (m.t === 'reload-ui') location.reload();
+      if (m.t === 'incognito') { setIncognito(m.on); loadResume(); }
+      if (m.t === 'hold') { // long-press OK on the phone
+        if (movingId) endMove();
+        else if (activeLayer() === $('#main') && focusedTile()) openOptions(focusedTile());
+        else focused?.click(); // anywhere else it's a normal OK
+      }
+      if (m.t === 'hello') setIncognito(m.incognito);
       if (m.t === 'hello') { // server restarted with new code -> pick up the new UI
         if (bootId && bootId !== m.boot) location.reload();
         bootId = m.boot;
@@ -407,11 +600,92 @@
     ws.onclose = () => setTimeout(connectWs, 2000);
   }
 
+  // ---------- continue where you left off ----------
+  async function loadResume() {
+    const b = $('#resumeBtn');
+    try {
+      const s = await (await fetch('/api/session')).json();
+      if (!s.url || (nowPlaying && nowPlaying.app === s.app)) { b.hidden = true; return; } // already running in the background
+      const m = Math.floor((s.pos || 0) / 60), sec = String((s.pos || 0) % 60).padStart(2, '0');
+      $('#resumeText').textContent = `Continue ${s.app}` + (s.pos > 15 ? ` · ${m}:${sec}` : '');
+      b.title = '';
+      b.hidden = false;
+    } catch { b.hidden = true; }
+  }
+  $('#resumeBtn').addEventListener('click', async () => {
+    toast('Opening where you left off…');
+    try { const r = await (await fetch('/api/session/resume', { method: 'POST' })).json(); if (!r.ok) { toast('Nothing to continue'); loadResume(); } } catch {}
+  });
+
+  // ---------- screensaver / low power ----------
+  // After a while without input the home screen turns into a black screen with a small, dim clock
+  // (nothing bright and nothing static, so OLED panels don't burn in). While it shows, every timer
+  // and animation that isn't needed stops, and after a longer while the PC turns the display off.
+  // Any key, click, touch or phone-remote press wakes it.
+  const SAVER = { after: 5, off: 30 };                      // minutes; 0 = never (set in the settings panel)
+  let saverTimer = null, offTimer = null, clockTimer = null, hopTimer = null, saverSince = 0, lastActivity = 0, nowPlaying = null;
+  async function loadSaverCfg() {
+    try {
+      const c = await (await fetch('/api/saver')).json();
+      SAVER.after = Math.max(0, +c.after || 0); SAVER.off = Math.max(0, +c.off || 0);
+    } catch {}
+    armSaver();
+  }
+  function armSaver() {
+    clearTimeout(saverTimer);
+    if (saverOn || !SAVER.after || document.hidden) return;
+    saverTimer = setTimeout(startSaver, SAVER.after * 60000);
+  }
+  function saverFrame() {
+    const d = new Date();
+    $('#saverTime').textContent = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    $('#saverDate').textContent = d.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' });
+    const np = nowPlaying && nowPlaying.playing ? nowPlaying : null;
+    $('#saverNp').textContent = np ? `${np.title}${np.artist ? ' · ' + np.artist : ''}` : '';
+    // hop to a new random spot so no pixel stays lit for long
+    const box = $('#saverInner'), w = box.offsetWidth, h = box.offsetHeight;
+    box.style.left = Math.round(Math.random() * Math.max(0, innerWidth - w - 80) + 40) + 'px';
+    box.style.top = Math.round(Math.random() * Math.max(0, innerHeight - h - 80) + 40) + 'px';
+  }
+  function startSaver() {
+    if (saverOn || document.hidden) return;
+    saverOn = true; saverSince = performance.now();
+    document.documentElement.classList.add('saving');
+    $('#saver').hidden = false;
+    saverFrame();
+    // one redraw a minute, right when the minute changes; nothing else runs
+    const nextMinute = () => 60000 - (Date.now() % 60000) + 50;
+    const tickSaver = () => { saverFrame(); clockTimer = setTimeout(tickSaver, nextMinute()); };
+    clockTimer = setTimeout(tickSaver, nextMinute());
+    if (SAVER.off) offTimer = setTimeout(() => { fetch('/api/sys', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ a: 'screen-off' }) }).catch(() => {}); }, SAVER.off * 60000);
+  }
+  function stopSaver() {
+    saverOn = false;
+    clearTimeout(clockTimer); clearTimeout(offTimer);
+    $('#saver').hidden = true;
+    document.documentElement.classList.remove('saving');
+    tick();
+    armSaver();
+    loadSaverCfg(); // pick up changes made in the settings panel
+  }
+  // capture on window: a key that wakes the screen must not also press a button underneath
+  for (const ev of ['keydown', 'mousedown', 'touchstart', 'wheel', 'mousemove', 'pointerdown']) {
+    window.addEventListener(ev, e => {
+      if (saverOn) {
+        if (ev === 'mousemove' && performance.now() - saverSince < 1500) return; // jitter right after it started
+        e.preventDefault(); e.stopImmediatePropagation(); stopSaver(); return;
+      }
+      const t = performance.now();
+      if (t - lastActivity > 1000) { lastActivity = t; armSaver(); }
+    }, true);
+  }
+  document.addEventListener('visibilitychange', () => { document.hidden ? clearTimeout(saverTimer) : armSaver(); });
+
   window.addEventListener('pageshow', () => {
     $('#splash').hidden = true;
     $('#qr').src = '/api/qr.svg?' + Date.now();
     loadInfo();
   });
 
-  loadTiles(); loadInfo(); connectWs();
+  loadTiles(); loadInfo(); connectWs(); loadSaverCfg(); loadResume();
 })();

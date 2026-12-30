@@ -1,0 +1,3 @@
+#EXTM3U
+# Offline fallback for Live TV. Used only when the default playlist can't be downloaded and
+# nothing was cached yet. Add entries as:  #EXTINF:-1 group-title="News",Channel name  + stream URL

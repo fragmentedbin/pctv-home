@@ -25,8 +25,19 @@
     ws.onmessage = e => {
       let m; try { m = JSON.parse(e.data); } catch { return; }
       if (m.t === 'hello' && !m.input) setStatus(true, 'Connected (dev)');
+      if (m.t === 'hello' && m.version) $('#appVersion').textContent = 'v' + m.version;
       if (m.t === 'focus') onTvFocus(m);
+      if (m.t === 'timer') onTimer(m);
+      if (m.t === 'iptv' && !$('#tvSheet').hidden) refreshTv();
+      if (m.t === 'media') $('#mediaBar').hidden = !m.on;
+      if (m.t === 'update') onUpdate(m);
+      if (m.t === 'padmode') onPadMode(m.touch);
+      if (m.t === 'supporter') onSupporter(m);
+      if (m.t === 'supporter:redeem') onRedeem(m);
+      if (m.t === 'hello') setIncognito(m.incognito);
+      if (m.t === 'incognito') setIncognito(m.on);
       if (m.t === 'sys-ack') onSysAck(m);
+      if (m.t === 'voice-ack') $('#kbLabel').textContent = m.ok ? 'Listening on the TV… speak now' : 'Voice search works in YouTube';
       if (m.t === 'restarting') setStatus(false, 'Restarting…');
       if (m.t === 'stats') renderStats(m);
       if (m.t === 'reload-ui') location.reload();
@@ -46,6 +57,9 @@
   const send = obj => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj)); };
   // iOS drops sockets in the background; reconnect when we come back
   document.addEventListener('visibilitychange', () => { if (!document.hidden) connect(); });
+  // iOS freezes the page when Safari is closed or the phone locks; reconnect the moment it wakes
+  addEventListener('pageshow', () => connect());
+  addEventListener('online', () => connect());
   setInterval(() => send({ t: 'ping' }), 20000);
   connect();
 
@@ -54,8 +68,20 @@
     const k = btn.dataset.key, cmd = btn.dataset.cmd;
     const repeat = k && !('norepeat' in btn.dataset);
     let delayT = null, repT = null;
-    const fire = () => k ? send({ t: 'key', k }) : send({ t: cmd });
+    const pad = !!btn.closest('.dpad');
+    const fire = () => { if (pad) navigator.vibrate?.(8); return k ? send({ t: 'key', k }) : send({ t: cmd }); }; // a tiny buzz on the D-pad, like a controller
     const stop = () => { clearTimeout(delayT); clearInterval(repT); btn.classList.remove('pressed'); };
+    if ('hold' in btn.dataset) { // OK: tap = select, hold = options (fires on release, like a TV remote)
+      let held = false, down = false;
+      btn.addEventListener('pointerdown', e => {
+        e.preventDefault(); btn.classList.add('pressed'); held = false; down = true;
+        delayT = setTimeout(() => { held = true; navigator.vibrate?.(25); send({ t: 'hold' }); }, 550);
+      });
+      btn.addEventListener('pointerup', () => { if (down && !held) fire(); down = false; stop(); });
+      ['pointercancel', 'pointerleave'].forEach(ev => btn.addEventListener(ev, () => { down = false; stop(); }));
+      btn.addEventListener('contextmenu', e => e.preventDefault());
+      return;
+    }
     btn.addEventListener('pointerdown', e => {
       e.preventDefault();
       btn.classList.add('pressed');
@@ -67,16 +93,93 @@
   }
   document.querySelectorAll('[data-key],[data-cmd]').forEach(bindButton);
 
+  // ---------- analog stick ----------
+  // Push the knob past the dead zone: that direction repeats, faster the further you push.
+  // Tap without pushing = OK; hold without pushing = options.
+  (() => {
+    const plate = $('#dpadView'), knob = $('#stick');
+    const arrows = { up: plate.querySelector('.up'), down: plate.querySelector('.down'), left: plate.querySelector('.left'), right: plate.querySelector('.right') };
+    const DEAD = 0.3;                       // fraction of the travel that does nothing
+    const SLOW = 420, FAST = 70;            // ms between repeats: barely pushed / fully pushed
+    let id = null, sx = 0, sy = 0, R = 1, dir = null, power = 0, timer = null, moved = false, held = false, holdT = null;
+
+    const setDir = d => {
+      if (d === dir) return;
+      dir = d; clearTimeout(timer);
+      for (const k in arrows) arrows[k].classList.toggle('on', k === d);
+      if (d) tick();
+    };
+    const tick = () => {                    // fire, then wait shorter the harder the stick is pushed
+      if (!dir) return;
+      navigator.vibrate?.(6);
+      send({ t: 'key', k: dir });
+      timer = setTimeout(tick, SLOW - (SLOW - FAST) * Math.min(1, power));
+    };
+    const end = () => {
+      if (id === null) return;
+      clearTimeout(holdT); clearTimeout(timer); setDir(null);
+      if (!moved && !held) { navigator.vibrate?.(8); send({ t: 'key', k: 'enter' }); }   // plain tap = OK
+      id = null; moved = false; held = false; power = 0;
+      knob.classList.remove('drag', 'press');
+      knob.style.setProperty('--x', '0px'); knob.style.setProperty('--y', '0px');
+    };
+    knob.addEventListener('pointerdown', e => {
+      if (id !== null) return;
+      e.preventDefault(); knob.setPointerCapture(e.pointerId);
+      id = e.pointerId; sx = e.clientX; sy = e.clientY; moved = false; held = false;
+      R = plate.clientWidth * 0.15;
+      knob.classList.add('drag', 'press');
+      holdT = setTimeout(() => { if (!moved) { held = true; navigator.vibrate?.(25); send({ t: 'hold' }); } }, 550);
+    });
+    knob.addEventListener('pointermove', e => {
+      if (e.pointerId !== id) return;
+      let dx = e.clientX - sx, dy = e.clientY - sy;
+      const dist = Math.hypot(dx, dy);
+      if (dist > R) { dx *= R / dist; dy *= R / dist; }
+      const f = Math.min(1, dist / R);
+      knob.style.setProperty('--x', dx + 'px'); knob.style.setProperty('--y', dy + 'px');
+      if (f > DEAD) { moved = true; clearTimeout(holdT); knob.classList.remove('press'); }
+      if (held) return;
+      power = f > DEAD ? (f - DEAD) / (1 - DEAD) : 0;
+      // the dominant axis wins; it takes a clear lead to switch direction so the stick doesn't flutter on diagonals
+      const ax = Math.abs(dx), ay = Math.abs(dy);
+      let d = null;
+      if (f > DEAD) {
+        const horiz = ax >= ay;
+        const want = horiz ? (dx > 0 ? 'right' : 'left') : (dy > 0 ? 'down' : 'up');
+        const cur = dir;
+        const curHoriz = cur === 'left' || cur === 'right';
+        d = (cur && curHoriz !== horiz && Math.abs(ax - ay) < R * 0.18) ? cur : want;
+      }
+      setDir(d);
+    });
+    for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) knob.addEventListener(ev, e => { if (e.pointerId === id || ev === 'lostpointercapture') end(); });
+    knob.addEventListener('contextmenu', e => e.preventDefault());
+  })();
+
   // ---------- D-pad / touchpad toggle ----------
-  function setMode(m) {
+  let forcedPad = false, modeBefore = null;
+  function setMode(m, persist = true) {
     $('#dpadView').hidden = m !== 'dpad';
     $('#padView').hidden = m !== 'pad';
     $('#segDpad').classList.toggle('on', m === 'dpad');
     $('#segPad').classList.toggle('on', m === 'pad');
-    try { localStorage.setItem('tvmode', m); } catch {}
+    if (persist) try { localStorage.setItem('tvmode', m); } catch {}
   }
-  $('#segDpad').addEventListener('click', () => setMode('dpad'));
-  $('#segPad').addEventListener('click', () => setMode('pad'));
+  $('#segDpad').addEventListener('click', () => {
+    if (forcedPad) return; // this app only works with the touchpad
+    setMode('dpad');
+  });
+  $('#segPad').addEventListener('click', () => setMode('pad', !forcedPad));
+  // Apps without D-pad support (Netflix...): switch to the touchpad by itself and lock the D-pad
+  // for as long as the app is open; going back Home restores whatever the user had picked.
+  function onPadMode(touch) {
+    if (touch === forcedPad) return;
+    forcedPad = touch;
+    $('#segDpad').classList.toggle('locked', touch);
+    if (touch) { modeBefore = $('#segPad').classList.contains('on') ? 'pad' : 'dpad'; setMode('pad', false); }
+    else { setMode(modeBefore || 'dpad', false); modeBefore = null; }
+  }
   let savedMode = 'dpad';
   try { savedMode = localStorage.getItem('tvmode') || 'dpad'; } catch {}
   setMode(savedMode);
@@ -100,6 +203,7 @@
   const schedule = () => { if (!raf) raf = requestAnimationFrame(flush); };
 
   pad.addEventListener('touchstart', e => {
+    if (e.target.closest('.scrollbar, .side-swap')) return;
     e.preventDefault();
     if (e.touches.length === e.changedTouches.length) { // new gesture (no fingers were down)
       startT = performance.now(); travel = 0; maxFingers = 0;
@@ -110,6 +214,7 @@
   }, { passive: false });
 
   pad.addEventListener('touchmove', e => {
+    if (e.target.closest('.scrollbar, .side-swap')) return;
     e.preventDefault();
     const c = centroid(e.touches);
     if (!last || c.n !== last.n) { last = c; return; }
@@ -127,6 +232,7 @@
   }, { passive: false });
 
   pad.addEventListener('touchend', e => {
+    if (e.target.closest('.scrollbar, .side-swap')) return;
     e.preventDefault();
     if (e.touches.length) { last = centroid(e.touches); return; }
     const quick = performance.now() - startT < 260 && travel < 12;
@@ -135,6 +241,58 @@
     pad.classList.remove('active');
   }, { passive: false });
   pad.addEventListener('touchcancel', () => { last = null; maxFingers = 0; pad.classList.remove('active'); });
+
+  // which side the scroll bar sits on (right-handed / left-handed), remembered on this phone
+  (() => {
+    let side = 'right';
+    try { side = localStorage.getItem('scrollside') === 'left' ? 'left' : 'right'; } catch {}
+    pad.dataset.side = side;
+    $('#sideSwap').addEventListener('click', () => {
+      side = side === 'left' ? 'right' : 'left';
+      pad.dataset.side = side; navigator.vibrate?.(8);
+      try { localStorage.setItem('scrollside', side); } catch {}
+    });
+  })();
+
+  // ---------- scroll bar (right or left edge of the touchpad) ----------
+  // Drag on the rail: moving your finger down scrolls down, like a jog wheel (the knob springs back).
+  // The arrows scroll a couple of notches per tap and keep going while held.
+  (() => {
+    const rail = $('#rail'), thumb = $('#thumb');
+    let id = null, lastY = 0, pos = 0;
+    const room = () => Math.max(0, rail.clientHeight / 2 - 30);
+    const SCROLL_GAIN = 6;
+    rail.addEventListener('touchstart', e => {
+      e.preventDefault(); if (id !== null) return;
+      const t = e.changedTouches[0]; id = t.identifier; lastY = t.clientY; rail.classList.add('drag');
+    }, { passive: false });
+    rail.addEventListener('touchmove', e => {
+      e.preventDefault();
+      const t = [...e.touches].find(x => x.identifier === id); if (!t) return;
+      const dy = t.clientY - lastY; lastY = t.clientY;
+      pos = Math.max(-room(), Math.min(room(), pos + dy));
+      thumb.style.setProperty('--ty', pos + 'px');
+      accWheel += -dy * SCROLL_GAIN * (1 + Math.min(Math.abs(dy), 30) * 0.05); // down = scroll down (wheel: negative = down)
+      schedule();
+    }, { passive: false });
+    const end = e => {
+      e.preventDefault();
+      if (id === null || ![...e.changedTouches].some(x => x.identifier === id)) return;
+      id = null; pos = 0; rail.classList.remove('drag'); thumb.style.setProperty('--ty', '0px');
+    };
+    rail.addEventListener('touchend', end, { passive: false });
+    rail.addEventListener('touchcancel', end, { passive: false });
+
+    document.querySelectorAll('[data-scroll]').forEach(btn => {
+      const dir = Number(btn.dataset.scroll);              // 1 = up, -1 = down
+      let delay = null, rep = null;
+      const fire = () => { navigator.vibrate?.(6); send({ t: 'wheel', d: dir * 240 }); };
+      const stop = () => { clearTimeout(delay); clearInterval(rep); btn.classList.remove('pressed'); };
+      btn.addEventListener('pointerdown', e => { e.preventDefault(); btn.classList.add('pressed'); fire(); delay = setTimeout(() => { rep = setInterval(fire, 110); }, 380); });
+      ['pointerup', 'pointercancel', 'pointerleave'].forEach(ev => btn.addEventListener(ev, stop));
+      btn.addEventListener('contextmenu', e => e.preventDefault());
+    });
+  })();
 
   // ---------- sheets ----------
   const openSheet = s => { s.hidden = false; setTimeout(() => s.querySelector('input')?.focus(), 50); };
@@ -181,7 +339,12 @@
     text:     { title: 'Type on TV', type: 'text', mode: 'text', ac: 'off', ph: 'Tap here and type…' },
   };
   function configureKb(f) {
-    const k = KINDS[classify(f)];
+    const kind = classify(f);
+    const k = KINDS[kind];
+    // YouTube search: offer its voice search (uses the PC's microphone)
+    const yt = !!(f && f.name === 'tv-search');
+    $('#voiceBtn').hidden = !yt;
+    $('#tabBtn').hidden = yt;
     $('#kbTitle').textContent = k.title;
     $('#kbLabel').textContent = f && f.label && f.label.toLowerCase() !== k.title.toLowerCase() ? f.label : '';
     kb.type = k.type;
@@ -227,6 +390,7 @@
     sent = v;
   }
   kb.addEventListener('input', syncText);
+  $('#voiceBtn').addEventListener('click', () => { send({ t: 'voice' }); kb.blur(); });
   kb.addEventListener('compositionstart', () => { composing = true; });
   kb.addEventListener('compositionend', () => { composing = false; syncText(); });
   kb.addEventListener('keydown', e => {
@@ -252,20 +416,266 @@
         img.src = `/api/icon/${t.id}?k=${encodeURIComponent(key)}`;
         const label = document.createElement('span'); label.textContent = t.name;
         b.append(img, label);
-        b.addEventListener('click', async () => {
-          closeSheets();
-          await fetch('/api/open', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Remote-Key': key }, body: JSON.stringify({ id: t.id }) });
-        });
+        let holdT = null, held = false;
+        b.addEventListener('pointerdown', () => { held = false; holdT = setTimeout(() => { held = true; navigator.vibrate?.(25); openOptions(t); }, 500); });
+        ['pointerup', 'pointercancel', 'pointerleave'].forEach(ev => b.addEventListener(ev, () => clearTimeout(holdT)));
+        b.addEventListener('contextmenu', e => e.preventDefault());
+        b.addEventListener('click', () => { if (!held) openApp(t); });
         return b;
       }));
     } catch {}
   }
-  // ---------- one-tap restart ----------
-  $('#restartBtn').addEventListener('click', () => {
-    $('#restartBtn').classList.add('spin');
-    send({ t: 'sys', a: 'restart-app' });
-    setTimeout(() => $('#restartBtn').classList.remove('spin'), 6000);
+  const api = (url, body, method = 'POST') => fetch(url, {
+    method, headers: { 'Content-Type': 'application/json', 'X-Remote-Key': key }, body: body ? JSON.stringify(body) : undefined,
   });
+  async function openApp(t) { closeSheets(); await api('/api/open', { id: t.id }); }
+
+  // ---------- Live TV: pick a channel on the phone, watch it on the TV ----------
+  const TV = { channels: [], favs: [], recents: [], dead: new Set(), guide: {}, country: '', custom: false, chip: 'all', loading: 0 };
+  const tvGet = path => fetch(path, { headers: { 'X-Remote-Key': key } }).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); });
+  const norm = t => String(t || '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '');
+  const catOf = c => { const x = String(c.group || '').split(';')[0].trim(); return !x || /^undefined$/i.test(x) ? 'Other' : x; };
+  const nowOn = url => { const t = Date.now(); return (TV.guide[url] || []).find(p => p.s <= t && p.e > t); };
+  const tvState = d => { TV.favs = d.favs || []; TV.recents = d.recents || []; TV.dead = new Set(d.dead || []); };
+  async function loadTv(country) {
+    const id = ++TV.loading;
+    $('#tvMsg').textContent = 'Loading channels…';
+    try {
+      const d = await tvGet('/api/iptv/channels' + (country ? '?country=' + country : ''));
+      if (id !== TV.loading) return;
+      const other = d.country !== TV.country;
+      Object.assign(TV, { channels: d.channels || [], country: d.country, custom: !!d.custom }); tvState(d);
+      if (other) { TV.guide = {}; TV.chip = TV.favs.length && !country ? 'fav' : 'all'; }
+      $('#tvMsg').textContent = TV.channels.length ? '' : 'No channels here' + (d.error ? ' (' + d.error + ')' : '');
+      $('#tvCountry').hidden = TV.custom; $('#tvCountry').value = TV.country;
+      drawTv(true); loadTvGuide(id);
+    } catch { if (id === TV.loading) $('#tvMsg').textContent = 'Could not load the channels'; }
+  }
+  async function loadTvGuide(id) {
+    try {
+      const g = await tvGet('/api/iptv/guide?country=' + TV.country);
+      if (id !== TV.loading) return;
+      TV.guide = g.guide || {}; drawTv();
+    } catch {}
+  }
+  async function refreshTv() {
+    const id = TV.loading;
+    try { const d = await tvGet('/api/iptv/state?country=' + TV.country); if (id === TV.loading) { tvState(d); drawTv(); loadTvGuide(id); } } catch {}
+  }
+  function drawTv(top) {
+    const live = TV.channels.filter(c => !TV.dead.has(c.url));
+    const cats = [...new Set(live.map(catOf))].sort((a, b) => a === 'Other' ? 1 : b === 'Other' ? -1 : a.localeCompare(b));
+    const chips = [...(TV.favs.length ? [['fav', '★ Favourites']] : []), ...(TV.recents.length ? [['recent', 'Recent']] : []), ['all', 'All'], ...cats.map(c => ['c:' + c, c])];
+    if (!chips.some(c => c[0] === TV.chip)) TV.chip = 'all';
+    $('#tvChips').replaceChildren(...chips.map(([id, label]) => {
+      const b = document.createElement('button'); b.textContent = label; b.className = id === TV.chip ? 'on' : '';
+      b.addEventListener('click', () => { TV.chip = id; $('#tvSearch').value = ''; drawTv(true); });
+      return b;
+    }));
+    const words = norm($('#tvSearch').value).split(/\s+/).filter(Boolean);
+    const list = words.length ? live.filter(c => { const p = nowOn(c.url), hay = norm(c.name + ' ' + catOf(c) + ' ' + (p ? p.t : '')); return words.every(w => hay.includes(w)); })
+      : TV.chip === 'fav' ? TV.favs : TV.chip === 'recent' ? TV.recents : TV.chip === 'all' ? live : live.filter(c => 'c:' + catOf(c) === TV.chip);
+    $('#tvList').replaceChildren(...list.slice(0, 400).map(c => {
+      const row = document.createElement('div'); row.className = 'tv-row' + (TV.dead.has(c.url) ? ' dead' : '');
+      const play = document.createElement('button'); play.className = 'tv-play';
+      const mono = () => { const m = document.createElement('i'); m.className = 'mono'; m.textContent = (c.name.match(/[\p{L}\p{N}]/u) || ['?'])[0].toUpperCase(); return m; };
+      let pic = mono();
+      if (c.logo) { pic = new Image(); pic.alt = ''; pic.loading = 'lazy'; pic.referrerPolicy = 'no-referrer'; pic.onerror = () => pic.replaceWith(mono()); pic.src = c.logo; }
+      const p = nowOn(c.url), txt = document.createElement('span'), b = document.createElement('b'), s = document.createElement('small');
+      b.textContent = c.name; s.textContent = p ? p.t : TV.dead.has(c.url) ? 'Not working lately' : catOf(c); s.className = p ? 'now' : '';
+      txt.append(b, s); play.append(pic, txt);
+      play.addEventListener('click', () => playTv(c));
+      const on = TV.favs.some(f => f.url === c.url), star = document.createElement('button');
+      star.className = 'tv-star' + (on ? ' on' : ''); star.textContent = on ? '★' : '☆'; star.setAttribute('aria-label', (on ? 'Remove from' : 'Add to') + ' favourites');
+      star.addEventListener('click', async () => {
+        navigator.vibrate?.(8);
+        const r = await api('/api/iptv/fav', { url: c.url, on: !on, country: c.country || TV.country }).catch(() => null);
+        if (r && r.ok) { TV.favs = (await r.json()).favs; drawTv(); } else $('#tvMsg').textContent = 'Could not save the favourite';
+      });
+      row.append(play, star); return row;
+    }));
+    if (words.length || TV.channels.length) $('#tvMsg').textContent = list.length ? '' : 'Nothing found';
+    if (top) $('#tvList').scrollTop = 0;
+  }
+  async function playTv(c) {
+    $('#tvMsg').textContent = 'Opening ' + c.name + '…';
+    const r = await api('/api/iptv/play', { url: c.url, country: c.country || TV.country }).catch(() => null);
+    if (r && r.ok) return closeSheets();
+    $('#tvMsg').textContent = (r && (await r.json().catch(() => ({}))).error) || 'The TV did not answer';
+  }
+  $('#tvBtn').addEventListener('click', async () => {
+    document.querySelectorAll('.sheet').forEach(s => (s.hidden = true));
+    $('#tvSearch').value = ''; $('#tvSheet').hidden = false;
+    loadTv(TV.country);
+    if (!$('#tvCountry').options.length) {
+      try { $('#tvCountry').replaceChildren(...(await tvGet('/api/iptv/countries')).map(c => new Option(c.name, c.code))); $('#tvCountry').value = TV.country; } catch {}
+    }
+  });
+  $('#tvCountry').addEventListener('change', e => { $('#tvSearch').value = ''; loadTv(e.target.value); });
+  $('#tvSearch').addEventListener('input', () => { clearTimeout(TV.t); TV.t = setTimeout(() => drawTv(true), 150); });
+  $('#tvSearch').addEventListener('keydown', e => { if (e.key === 'Enter') e.target.blur(); });
+
+  // ---------- sleep timer (runs on the PC) ----------
+  let timerEnd = 0, timerAct = 'screen', timerSet = false;
+  function onTimer(m) {
+    timerEnd = m.left ? Date.now() + m.left : 0;     // time left, so the phone's clock doesn't have to match the PC's
+    if (m.left || !timerSet) timerAct = m.action; timerSet = true;
+    drawTimer();
+  }
+  function drawTimer() {
+    const left = Math.max(0, timerEnd - Date.now()), min = Math.ceil(left / 60000);
+    const text = min >= 60 ? `${Math.floor(min / 60)} h ${min % 60} min` : `${min} min`;
+    $('#timerPill').hidden = !left; $('#timerPill').classList.toggle('soon', left > 0 && min <= 2);
+    $('#timerPillText').textContent = left ? `${timerAct === 'pc' ? 'PC sleeps' : 'Screen off'} in ${text}` : '';
+    $('#timerLabel').textContent = left ? `Sleep timer · ${text} left` : 'Sleep timer';
+    document.querySelectorAll('#timerMins button').forEach(b => b.classList.toggle('on', !left && b.dataset.min === '0'));
+    document.querySelectorAll('#timerActs button').forEach(b => b.classList.toggle('on', b.dataset.act === timerAct));
+  }
+  setInterval(drawTimer, 5000);
+  document.querySelectorAll('#timerMins button').forEach(b => b.addEventListener('click', () => send({ t: 'timer', min: +b.dataset.min, action: timerAct })));
+  document.querySelectorAll('#timerActs button').forEach(b => b.addEventListener('click', () => {
+    timerAct = b.dataset.act;
+    if (timerEnd > Date.now()) send({ t: 'timer', min: (timerEnd - Date.now()) / 60000, action: timerAct });
+    drawTimer();
+  }));
+  $('#timerPill').addEventListener('click', e => { if (e.target.id === 'timerAdd') send({ t: 'timer', add: 15 }); else $('#sysBtn').click(); });
+
+  // ---------- app options (long-press) ----------
+  let optTile = null, removeArmed = false;
+  function openOptions(t) {
+    optTile = t; removeArmed = false;
+    $('#optTitle').textContent = t.name;
+    $('#optMsg').textContent = '';
+    document.querySelector('[data-opt="remove"]').classList.remove('armed');
+    $('#appsSheet').hidden = true;
+    $('#optSheet').hidden = false;
+  }
+  document.querySelectorAll('[data-opt]').forEach(b => b.addEventListener('click', async () => {
+    const t = optTile; if (!t) return;
+    const o = b.dataset.opt;
+    if (o === 'open') return openApp(t);
+    if (o === 'remove') {
+      if (!removeArmed) { removeArmed = true; b.classList.add('armed'); $('#optMsg').textContent = `Tap again to remove “${t.name}”`; return; }
+      await api('/api/tiles/' + t.id, null, 'DELETE');
+      closeSheets(); return;
+    }
+    const body = o === 'first' ? { to: 0 } : { by: o === 'left' ? -1 : 1 };
+    await api(`/api/tiles/${t.id}/move`, body);
+    $('#optMsg').textContent = 'Moved';
+    setTimeout(() => { if (!$('#optSheet').hidden) $('#optMsg').textContent = ''; }, 1200);
+  }));
+
+  $('#restoreApps').addEventListener('click', async () => {
+    const r = await (await api('/api/tiles/restore', {})).json().catch(() => ({}));
+    $('#restoreApps').textContent = r.restored?.length ? `Restored ${r.restored.join(', ')}` : 'Nothing to restore';
+    setTimeout(() => ($('#restoreApps').textContent = 'Restore removed built-in apps'), 2500);
+    loadApps();
+  });
+
+  // ---------- support PCTV Home (pay what you want) ----------
+  // The phone never decides anything: it shows what the PC reports and sends
+  // pasted codes to the PC, which checks the signature.
+  const ID = /^(id|ms)\b/i.test(navigator.language || '');
+  const T = ID ? {
+    supTitle: 'Dukung PCTV Home',
+    supPitch: 'PCTV Home gratis dan dibuat sendiri oleh satu developer. Kalau aplikasinya bermanfaat, traktir kopi biar update terus jalan.',
+    supAmount: 'Dukung developer, mulai Rp 20.000, seikhlasnya.',
+    supPay: 'Dukung sekarang',
+    supCodeLabel: 'Sudah dukung? Tempel kode buka kunci di sini',
+    supRedeem: 'Buka kunci',
+    supDid: 'ID perangkat (kirim ke developer saat minta kode)',
+    supCopy: 'Salin',
+    supCopied: 'Tersalin',
+    supLater: 'Nanti saja',
+    thxTitle: 'Terima kasih sudah mendukung PCTV Home!',
+    thxBody: 'Dukunganmu bikin PCTV Home terus berkembang. Tanda di layar TV sudah hilang. Selamat menonton!',
+    thxOk: 'Sama-sama',
+    rowLocked: 'Dukung PCTV Home', rowLockedSub: 'Seikhlasnya, mulai Rp 20.000',
+    rowOk: 'Supporter ♥', rowOkSub: 'Terima kasih sudah mendukung',
+    checking: 'Memeriksa kode…',
+    reasons: { malformed: 'Kodenya tidak lengkap. Salin ulang seluruh kode.', 'bad-signature': 'Kode tidak valid.',
+      'wrong-device': 'Kode ini untuk perangkat lain. Cek ID perangkat di bawah.', unsupported: 'Kode dari versi lebih baru. Perbarui PCTV Home.',
+      'slow-down': 'Terlalu banyak percobaan, tunggu sebentar.', disabled: 'Fitur ini belum aktif.', empty: 'Tempel kodenya dulu.' },
+  } : {
+    supTitle: 'Support PCTV Home',
+    supPitch: 'PCTV Home is free and made by one developer. If it\'s useful to you, chip in so the updates keep coming.',
+    supAmount: 'Pay what you want, from Rp 20,000 (about $1.25).',
+    supPay: 'Support now',
+    supCodeLabel: 'Already supported? Paste your unlock code',
+    supRedeem: 'Unlock',
+    supDid: 'Device ID (send it to the developer to get a code)',
+    supCopy: 'Copy',
+    supCopied: 'Copied',
+    supLater: 'Not now',
+    thxTitle: 'Thank you for supporting PCTV Home!',
+    thxBody: 'Your support keeps PCTV Home going. The note on the TV is gone. Enjoy!',
+    thxOk: 'You\'re welcome',
+    rowLocked: 'Support PCTV Home', rowLockedSub: 'Pay what you want',
+    rowOk: 'Supporter ♥', rowOkSub: 'Thanks for supporting',
+    checking: 'Checking the code…',
+    reasons: { malformed: 'The code is incomplete. Copy the whole code again.', 'bad-signature': 'That code isn\'t valid.',
+      'wrong-device': 'This code is for another device. Check the device ID below.', unsupported: 'This code is from a newer version. Update PCTV Home.',
+      'slow-down': 'Too many tries, wait a minute.', disabled: 'Not available yet.', empty: 'Paste the code first.' },
+  };
+  document.querySelectorAll('[data-i18n]').forEach(el => { el.textContent = T[el.dataset.i18n]; });
+  let sup = null;
+  function onSupporter(m) {
+    sup = m;
+    $('#supRow').hidden = !m.enabled;
+    $('#supRowTitle').textContent = m.unlocked ? T.rowOk : T.rowLocked;
+    $('#supRowSub').textContent = m.unlocked ? T.rowOkSub : T.rowLockedSub;
+    $('#supRow').classList.toggle('on', !!m.unlocked);
+    $('#supDid').textContent = m.deviceId;
+    const u = new URL(m.supportUrl, location.href); u.searchParams.set('did', m.deviceId);
+    $('#supPay').href = u.href;
+    if (m.unlocked) {
+      $('#supSheet').hidden = true;
+      if (m.showThanks) { closeSheets(); $('#thxSheet').hidden = false; }
+    } else if (m.prompt) {
+      setTimeout(() => { if (document.querySelectorAll('.sheet:not([hidden])').length === 0) openSupport(); }, 1500);
+    }
+  }
+  function openSupport() {
+    if (!sup || sup.unlocked) return;
+    closeSheets();
+    $('#supMsg').textContent = ''; $('#supMsg').className = 'msg';
+    $('#supSheet').hidden = false;
+  }
+  function onRedeem(m) {
+    $('#supRedeem').disabled = false;
+    if (m.ok) { $('#supCode').value = ''; return; } // the 'supporter' broadcast brings the thank-you
+    $('#supMsg').textContent = T.reasons[m.reason] || T.reasons['bad-signature'];
+    $('#supMsg').className = 'msg bad';
+  }
+  $('#supRedeem').addEventListener('click', () => {
+    const code = $('#supCode').value.trim();
+    if (!code) { $('#supMsg').textContent = T.reasons.empty; return; }
+    $('#supRedeem').disabled = true;
+    $('#supMsg').textContent = T.checking; $('#supMsg').className = 'msg';
+    send({ t: 'supporter:redeem', code });
+    setTimeout(() => ($('#supRedeem').disabled = false), 4000);
+  });
+  $('#supCopy').addEventListener('click', async () => {
+    const id = $('#supDid').textContent;
+    let ok = false;
+    try { await navigator.clipboard.writeText(id); ok = true; } catch {}
+    if (!ok) { // http:// pages have no clipboard API on most phones
+      const t = document.createElement('textarea');
+      t.value = id; t.setAttribute('readonly', ''); t.style.position = 'fixed'; t.style.opacity = '0';
+      document.body.appendChild(t); t.select(); t.setSelectionRange(0, id.length);
+      try { ok = document.execCommand('copy'); } catch {}
+      t.remove();
+    }
+    if (ok) { $('#supCopy').textContent = T.supCopied; setTimeout(() => ($('#supCopy').textContent = T.supCopy), 1500); }
+    else { // last resort: select it so the user can copy by hand
+      const r = document.createRange(); r.selectNodeContents($('#supDid'));
+      getSelection().removeAllRanges(); getSelection().addRange(r);
+    }
+  });
+  $('#supLater').addEventListener('click', closeSheets);
+  $('#thxSheet').addEventListener('click', e => { if (e.target === $('#thxSheet')) send({ t: 'supporter:thanked' }); });
+  $('#thxOk').addEventListener('click', () => { send({ t: 'supporter:thanked' }); closeSheets(); });
+  $('#supRow').addEventListener('click', () => { if (sup && !sup.unlocked) openSupport(); });
 
   // ---------- PC status strip ----------
   const pingClass = ms => ms == null ? 'bad' : ms < 40 ? 'good' : ms < 100 ? 'ok' : 'bad';
@@ -296,6 +706,38 @@
     } else $('#psBat').innerHTML = '';
   }
 
+
+  // ---------- app updates (system menu row + dot on the ⏻ button) ----------
+  let upd = null, updArmT = null;
+  function onUpdate(u) {
+    upd = u;
+    const row = $('#updRow'), st = u.status;
+    row.hidden = st === 'unsupported';
+    row.classList.remove('ready', 'available', 'error', 'armed');
+    row.disabled = st === 'checking' || st === 'downloading';
+    const ago = u.lastChecked ? ` · checked ${Math.max(1, Math.round((Date.now() - u.lastChecked) / 60000))} min ago` : '';
+    let title = 'Check for updates', sub = `You have v${u.current}${ago}`;
+    if (st === 'checking') { title = 'Checking for updates…'; sub = `You have v${u.current}`; }
+    else if (st === 'downloading') { title = `Downloading v${u.version}…`; sub = `${u.percent}%. The TV keeps working meanwhile`; }
+    else if (st === 'ready') { title = `Restart to update to v${u.version}`; sub = 'Installs in a moment; TV Home restarts'; row.classList.add('ready'); }
+    else if (st === 'available') { title = u.canInstall ? `Update to v${u.version}` : `New version v${u.version}`; sub = u.canInstall ? 'Tap to download it' : 'Opens the download page on the PC'; row.classList.add('available'); }
+    else if (st === 'error') { title = 'Update failed. Tap to retry'; sub = u.error || ''; row.classList.add('error'); }
+    $('#updTitle').textContent = title; $('#updSub').textContent = sub;
+    $('#sysBtn').classList.toggle('has-update', st === 'ready' || st === 'available');
+  }
+  $('#updRow').addEventListener('click', () => {
+    if (!upd) return;
+    const row = $('#updRow');
+    if (upd.status === 'ready' && !row.classList.contains('armed')) { // a restart interrupts what's playing: ask once
+      row.classList.add('armed'); $('#updSub').textContent = 'Tap again to restart the TV app now';
+      clearTimeout(updArmT); updArmT = setTimeout(() => onUpdate(upd), 4000);
+      return;
+    }
+    clearTimeout(updArmT);
+    $('#sysMsg').textContent = 'Working…';
+    send({ t: 'sys', a: ['ready', 'available'].includes(upd.status) ? 'update-install' : 'update-check' });
+  });
+
   // ---------- system menu ----------
   let armed = null, armT = null;
   document.querySelectorAll('[data-sys]').forEach(b => b.addEventListener('click', () => {
@@ -311,13 +753,42 @@
     $('#sysMsg').textContent = 'Working…';
     send({ t: 'sys', a });
   }));
+  function setIncognito(on) {
+    $('#incogSys').classList.toggle('on', !!on);
+    $('#incogSysTitle').textContent = on ? 'Exit incognito' : 'Incognito mode';
+    $('#incogSysSub').textContent = on ? 'Incognito is on. Leaving deletes everything from this session'
+      : 'Private session on the TV. No logins or history are kept';
+    document.body.classList.toggle('incognito', !!on);
+  }
   function onSysAck(m) {
-    if (m.a === 'restart-app' && !m.ok) { $('#restartBtn').classList.remove('spin'); setStatus(true, m.msg); }
+    if ((m.a === 'restart-app' || m.a === 'restart-tv') && !m.ok) { setStatus(true, m.msg); }
     $('#sysMsg').textContent = m.ok ? m.msg : 'Failed: ' + m.msg;
     if (m.ok && (m.a === 'reboot' || m.a === 'shutdown')) $('#sysCancel').hidden = false;
     if (m.a === 'cancel-power') $('#sysCancel').hidden = true;
   }
+  async function loadScreens() {
+    try {
+      const ds = await (await fetch(`/api/displays?k=${encodeURIComponent(key)}`)).json();
+      $('#sysScreens').hidden = !(ds.length > 1);
+      $('#sysScreenList').replaceChildren(...ds.map(d => {
+        const b = document.createElement('button');
+        b.className = d.current ? 'on' : '';
+        b.innerHTML = '<b></b><small></small>';
+        b.querySelector('b').textContent = d.name;
+        b.querySelector('small').textContent = `${d.width}×${d.height}`;
+        b.addEventListener('click', async () => {
+          if (d.current) return;
+          $('#sysMsg').textContent = `Moving TV Home to ${d.name}…`;
+          await fetch('/api/displays', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Remote-Key': key }, body: JSON.stringify({ id: d.id }) });
+          setTimeout(loadScreens, 1500);
+        });
+        return b;
+      }));
+    } catch {}
+  }
+
   $('#sysBtn').addEventListener('click', () => {
+    loadScreens();
     document.querySelectorAll('.sheet').forEach(s => (s.hidden = true));
     $('#sysMsg').textContent = '';
     $('#sysSheet').hidden = false;
@@ -325,9 +796,17 @@
 
   $('#appsBtn').addEventListener('click', () => { loadApps(); $('#kbSheet').hidden = true; $('#addSheet').hidden = true; $('#appsSheet').hidden = false; });
 
+  $('#tUrl').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('#tOpen').click(); } });
+  $('#tOpen').addEventListener('click', async () => {
+    const url = $('#tUrl').value.trim();
+    if (!url) { $('#tMsg').textContent = 'Type a web address or something to search'; return; }
+    const r = await api('/api/open-url', { url, tv: $('#tTv').checked }).catch(() => null);
+    if (!r || !r.ok) { $('#tMsg').textContent = 'Type a web address or something to search'; return; }
+    closeSheets();
+  });
   $('#tSave').addEventListener('click', async () => {
     const url = $('#tUrl').value.trim();
-    if (!url) { $('#tMsg').textContent = 'Enter a URL'; return; }
+    if (!url) { $('#tMsg').textContent = 'Type a web address or a name'; return; }
     try {
       const r = await fetch('/api/tiles', {
         method: 'POST',

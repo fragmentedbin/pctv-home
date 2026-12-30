@@ -13,7 +13,7 @@
   <a href="https://github.com/fragmentedbin/pctv-home/releases"><img alt="Download" src="https://img.shields.io/github/v/release/fragmentedbin/pctv-home?label=download&color=6d5dfc"></a>
   <a href="https://github.com/fragmentedbin/pctv-home/actions/workflows/build.yml"><img alt="Build" src="https://github.com/fragmentedbin/pctv-home/actions/workflows/build.yml/badge.svg"></a>
   <img alt="Platforms" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS-555">
-  <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-free%20for%20personal%20use-2563eb"></a>
+  <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-free%20for%20personal%20use-0d9488"></a>
 </p>
 
 <p align="center"><img src="docs/images/home.jpg" alt="PCTV Home screen" width="860"></p>
@@ -29,8 +29,10 @@ A laptop or mini-PC plugged into a TV is a great media player, until you have to
 - **Keyboard pops up by itself** when a text field is selected on the TV (email, password, search), and one-time-code fields get your phone's SMS code suggestion
 - **D-pad works on normal websites** such as Netflix, Disney+ and Vidio: a focus ring, real hover previews, and row scrolling
 - **YouTube's TV interface** (youtube.com/tv) in full screen
-- **Add any website** as a tile, from the TV or from your phone
+- **Add any website** as a tile, or just open a link once without saving it, from the TV or your phone. Type it like a browser address bar: `netflix.com`, or just words to search Google
+- **Hold OK for app options**: open, move (← → to reorder) or remove an app. On the phone, hold an app in the ▦ list
 - **PC status on both screens**: battery, Wi-Fi name, signal, and ping
+- **Incognito mode** for guests: one press restarts the TV browser with an empty profile (no logins, history or cookies). Turning it off brings your accounts back and deletes everything from the session
 - **Power controls**: reload the page, restart, sleep, restart or shut down the PC from your phone
 - **Runs quietly in the tray or menu bar**, starts with your computer, and works without an internet account
 
@@ -80,13 +82,14 @@ The first time you open each service, sign in on the TV. Your logins are kept.
 
 | Remote | Does |
 |---|---|
-| D-pad / OK | Move and select (hold to repeat) |
+| D-pad / OK | Move and select (hold the arrows to repeat) |
+| Hold OK | App options on TV Home: open, move, remove |
 | Back / Home | Go back · return to the home screen |
 | ▶❚❚ · − 🔇 + | Play/pause · volume |
 | Touchpad | Drag = move, tap = click, two-finger tap = right-click, two-finger drag = scroll |
 | ⌨ | Type on the TV (pops up automatically on text fields) |
 | ▦ | Open an app straight from the phone |
-| ↻ · ⏻ | Restart PCTV Home · power menu (sleep, restart, shut down) |
+| ↻ · ⏻ | Restart PCTV Home · system menu (incognito, sleep, restart, shut down) |
 
 ## Troubleshooting
 
@@ -101,6 +104,21 @@ The first time you open each service, sign in on the TV. Your logins are kept.
 <details><summary><b>The arrows do nothing on the Mac</b></summary>
 
 Give PCTV Home Accessibility access: *System Settings → Privacy & Security → Accessibility*, turn on PCTV Home, then restart it from the menu bar icon.
+</details>
+
+<details><summary><b>Apps look tiny on my TV or monitor</b></summary>
+
+Websites are made for a desk, not a couch. **TV size** in the control panel is set to **Auto** by default. It scales the kiosk so pages look the same size on any screen (150% on a 1080p TV, 300% on 4K), and it adjusts automatically when you plug in or unplug a monitor. The kiosk reopens on the home screen when that happens. You can also pick a fixed size (100–300%).
+</details>
+
+<details><summary><b>I have two screens and TV Home is on the wrong one</b></summary>
+
+With two or more displays connected, a **Screen** button appears in the top bar of TV Home (press Up from the apps row). Pick the TV or monitor and TV Home restarts there. The choice is remembered. You can also choose it in the control panel or in the phone remote's ⏻ menu.
+</details>
+
+<details><summary><b>A site opens in my normal browser but not on TV Home</b></summary>
+
+TV Home uses its own browser profile, so settings from your everyday Chrome or Edge (like Secure DNS) don't carry over. If your internet provider blocks a site through DNS, set **Secure DNS** in the control panel to Cloudflare, Google, Quad9 or AdGuard. TV Home restarts with it.
 </details>
 
 <details><summary><b>Netflix quality is low</b></summary>
@@ -145,6 +163,14 @@ npm run dist:mac     # macOS .dmg (ad-hoc signed)
 ```
 
 The project layout, publishing steps and the Microsoft Store guide are in [docs/PUBLISHING.md](docs/PUBLISHING.md). Contributions are welcome; please read [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Credits
+
+YouTube TV quality and identity fixes are adapted from [VacuumTube](https://github.com/shy1132/VacuumTube) (MIT). See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+## Support the developer
+
+PCTV Home is free. After a week it shows a small, click-through note in a corner of the TV and sometimes asks on the phone whether you'd like to support it, pay what you want from Rp 20.000. A supporter code removes both for good. Nothing is ever blocked, and it works fully offline.
 
 ## License
 

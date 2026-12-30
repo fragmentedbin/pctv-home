@@ -20,11 +20,11 @@
   <header class="bar">
     <div class="status"><img class="brand" src="/brand/logo.svg" alt="PCTV Home"><span id="dot" class="dot"></span><span id="statusText">Connecting…</span></div>
     <div class="bar-btns">
-      <button class="icon" id="restartBtn" aria-label="Restart launcher">
-        <svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 10-2.3 5.7"/><path d="M20 4v7h-7"/></svg>
-      </button>
       <button class="icon" id="sysBtn" aria-label="System">
         <svg viewBox="0 0 24 24"><path d="M12 3v8"/><path d="M6.3 6.8a8 8 0 1011.4 0"/></svg>
+      </button>
+      <button class="icon" id="tvBtn" aria-label="Live TV channels">
+        <svg viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="12" rx="2.5"/><path d="M8 3l4 4 4-4"/><path d="M10.5 10.5v5l4-2.5z" fill="currentColor"/></svg>
       </button>
       <button class="icon" id="appsBtn" aria-label="Apps">
         <svg viewBox="0 0 24 24"><rect x="4" y="4" width="6" height="6" rx="1.5"/><rect x="14" y="4" width="6" height="6" rx="1.5"/><rect x="4" y="14" width="6" height="6" rx="1.5"/><rect x="14" y="14" width="6" height="6" rx="1.5"/></svg>
@@ -38,6 +38,7 @@
     </div>
   </header>
 
+  <button class="timer-pill" id="timerPill" hidden><span id="timerPillText"></span><b id="timerAdd">+15 min</b></button>
   <div class="pcstat" id="pcstat">
     <span class="ps" id="psNet"></span>
     <span class="ps" id="psBat"></span>
@@ -50,27 +51,39 @@
 
   <main class="stage">
     <div id="dpadView" class="dpad">
-      <button class="dir up"    data-key="up"    aria-label="Up"><svg viewBox="0 0 24 24"><path d="M6 15l6-6 6 6"/></svg></button>
-      <button class="dir left"  data-key="left"  aria-label="Left"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button>
-      <button class="ok"        data-key="enter" data-norepeat aria-label="OK">OK</button>
-      <button class="dir right" data-key="right" aria-label="Right"><svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
-      <button class="dir down"  data-key="down"  aria-label="Down"><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button>
+      <button class="dir up"    data-key="up"    aria-label="Up"><svg viewBox="0 0 24 24"><path d="M12 5l8 13H4z"/></svg></button>
+      <button class="dir left"  data-key="left"  aria-label="Left"><svg viewBox="0 0 24 24"><path d="M5 12l13-8v16z"/></svg></button>
+      <div class="knob" id="stick" role="button" aria-label="Stick: push to move, tap for OK, hold for options"><span>OK</span></div>
+      <button class="dir right" data-key="right" aria-label="Right"><svg viewBox="0 0 24 24"><path d="M19 12L6 4v16z"/></svg></button>
+      <button class="dir down"  data-key="down"  aria-label="Down"><svg viewBox="0 0 24 24"><path d="M12 19L4 6h16z"/></svg></button>
     </div>
     <div id="padView" class="pad" hidden>
-      <span class="pad-hint">Drag to move · tap to click<br>2-finger tap = right click · 2-finger drag = scroll</span>
+      <span class="pad-hint">Drag to move · tap to click<br>2-finger tap = right click<br>Scroll: drag the bar, or 2 fingers<br>Tap the swap icon to move the bar</span>
+      <button class="side-swap" id="sideSwap" aria-label="Move the scroll bar to the other side"><svg viewBox="0 0 24 24"><path d="M4 8h13M13 4l4 4-4 4M20 16H7M11 12l-4 4 4 4"/></svg></button>
+      <div class="scrollbar" id="scrollBar" aria-label="Scroll">
+        <button class="sc" data-scroll="1" aria-label="Scroll up"><svg viewBox="0 0 24 24"><path d="M12 5l8 13H4z"/></svg></button>
+        <div class="rail" id="rail"><div class="thumb" id="thumb"><i></i><i></i><i></i></div></div>
+        <button class="sc" data-scroll="-1" aria-label="Scroll down"><svg viewBox="0 0 24 24"><path d="M12 19L4 6h16z"/></svg></button>
+      </div>
     </div>
   </main>
 
   <section class="controls">
-    <div class="row3">
+    <div class="row2">
       <button class="round" data-cmd="back" aria-label="Back"><svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h11a5 5 0 010 10h-3"/></svg><span>Back</span></button>
       <button class="round" data-cmd="home" aria-label="Home"><svg viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v8a1 1 0 01-1 1h-4v-6h-6v6H5a1 1 0 01-1-1z"/></svg><span>Home</span></button>
-      <button class="round" data-key="playpause" data-norepeat aria-label="Play or pause"><svg viewBox="0 0 24 24"><path d="M5 5l8 7-8 7z"/><path d="M16 6v12M20 6v12"/></svg><span>Play</span></button>
     </div>
-    <div class="vol">
-      <button data-key="voldown" aria-label="Volume down"><svg viewBox="0 0 24 24"><path d="M6 12h12"/></svg></button>
-      <button data-key="mute" data-norepeat class="mute" aria-label="Mute"><svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M17 9l4 6M21 9l-4 6"/></svg></button>
-      <button data-key="volup" aria-label="Volume up"><svg viewBox="0 0 24 24"><path d="M6 12h12M12 6v12"/></svg></button>
+    <div class="media" id="mediaBar" hidden role="group" aria-label="Playback">
+      <button data-key="prev" data-norepeat aria-label="Previous"><svg viewBox="0 0 24 24"><path d="M6 5v14"/><path d="M19 5l-9 7 9 7z" fill="currentColor"/></svg></button>
+      <button data-cmd="seek-back" aria-label="Back 10 seconds"><svg viewBox="0 0 24 24"><path d="M12 5V2L8 6l4 4V7a6 6 0 11-6 6"/><text x="12" y="16.2" font-size="7.2" font-weight="700" text-anchor="middle" fill="currentColor" stroke="none">10</text></svg></button>
+      <button class="play" data-key="playpause" data-norepeat aria-label="Play or pause"><svg viewBox="0 0 24 24"><path d="M5 5l8 7-8 7z" fill="currentColor" stroke="none"/><path d="M16 6v12M20 6v12"/></svg></button>
+      <button data-cmd="seek-fwd" aria-label="Forward 10 seconds"><svg viewBox="0 0 24 24"><path d="M12 5V2l4 4-4 4V7a6 6 0 10 6 6"/><text x="12" y="16.2" font-size="7.2" font-weight="700" text-anchor="middle" fill="currentColor" stroke="none">10</text></svg></button>
+      <button data-key="next" data-norepeat aria-label="Next"><svg viewBox="0 0 24 24"><path d="M18 5v14"/><path d="M5 5l9 7-9 7z" fill="currentColor"/></svg></button>
+    </div>
+    <div class="vol" role="group" aria-label="Volume">
+      <button data-key="voldown" aria-label="Volume down"><svg viewBox="0 0 24 24"><path d="M4 10v4h4l5 4V6L8 10z" fill="currentColor"/><path d="M16.5 9.5a3.5 3.5 0 010 5"/></svg><span>Vol −</span></button>
+      <button data-key="mute" data-norepeat class="mute" aria-label="Mute"><svg viewBox="0 0 24 24"><path d="M4 10v4h4l5 4V6L8 10z" fill="currentColor"/><path d="M17 9.5l4 5M21 9.5l-4 5"/></svg><span>Mute</span></button>
+      <button data-key="volup" aria-label="Volume up"><svg viewBox="0 0 24 24"><path d="M4 10v4h4l5 4V6L8 10z" fill="currentColor"/><path d="M16.5 9.5a3.5 3.5 0 010 5M19 7a7 7 0 010 10"/></svg><span>Vol +</span></button>
     </div>
   </section>
 
@@ -80,10 +93,11 @@
       <h3 id="kbTitle">Type on TV</h3>
       <p id="kbLabel" class="kb-label"></p>
       <input id="kbInput" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="Tap here and type…">
-      <p class="kb-note">Letters are sent to the TV as you type.</p>
+      <p class="kb-note">Letters are sent to the TV as you type. Tip: the 🎤 on your phone's keyboard lets you dictate.</p>
       <div class="sheet-row">
         <button data-key="backspace">⌫</button>
-        <button data-key="tab" data-norepeat>Tab ⇥</button>
+        <button id="voiceBtn" class="voice" hidden>🎤 Voice</button>
+        <button data-key="tab" data-norepeat id="tabBtn">Tab ⇥</button>
         <button data-key="enter" data-norepeat class="primary">Enter ↵</button>
       </div>
       <button class="link" data-close>Done</button>
@@ -93,12 +107,24 @@
   <!-- system sheet -->
   <div class="sheet" id="sysSheet" hidden>
     <div class="sheet-card">
-      <h3>System</h3>
+      <h3>System <small id="appVersion" class="ver"></small></h3>
       <div class="sys-group">
         <button class="sys" data-sys="reload"><b>Reload page</b><small>Refresh what's on the TV</small></button>
-        <button class="sys" data-sys="restart-app"><b>Restart launcher</b><small>Apply code updates</small></button>
-        <button class="sys" data-sys="restart-browser"><b>Restart browser</b><small>Close and reopen the kiosk</small></button>
-        <button class="sys" data-sys="exit-kiosk" data-confirm="Close the kiosk browser?"><b>Exit kiosk</b><small>Show the Windows desktop</small></button>
+        <button class="sys" data-sys="restart-tv"><b>Restart TV Home</b><small>Fixes most problems. Reopens what you were watching</small></button>
+      </div>
+      <button class="sys upd-row" id="updRow" hidden><b id="updTitle"></b><small id="updSub"></small></button>
+      <button class="sys sup-row" id="supRow" hidden><b id="supRowTitle"></b><small id="supRowSub"></small></button>
+      <button class="sys incog" id="incogSys" data-sys="incognito-toggle"><b id="incogSysTitle">Incognito mode</b><small id="incogSysSub">Private session on the TV. No logins or history are kept</small></button>
+      <div class="sys-screens" id="sysTimer">
+        <small id="timerLabel">Sleep timer</small>
+        <div class="sys-screen-list" id="timerMins">
+          <button data-min="0">Off</button><button data-min="15">15 min</button><button data-min="30">30 min</button><button data-min="60">1 h</button><button data-min="90">1½ h</button><button data-min="120">2 h</button>
+        </div>
+        <div class="sys-screen-list" id="timerActs"><button data-act="screen">then screen off</button><button data-act="pc">then PC sleeps</button></div>
+      </div>
+      <div class="sys-screens" id="sysScreens" hidden>
+        <small>Show TV Home on</small>
+        <div class="sys-screen-list" id="sysScreenList"></div>
       </div>
       <div class="sys-group power">
         <button class="sys" data-sys="sleep" data-confirm="Put the PC to sleep?"><b>Sleep</b></button>
@@ -111,11 +137,24 @@
     </div>
   </div>
 
+  <!-- live TV sheet -->
+  <div class="sheet" id="tvSheet" hidden>
+    <div class="sheet-card tv">
+      <div class="tv-head"><h3>Live TV</h3><select id="tvCountry" aria-label="Country"></select></div>
+      <input id="tvSearch" type="search" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search" placeholder="Search channels or programmes">
+      <div class="tv-chips" id="tvChips"></div>
+      <div class="tv-list" id="tvList"></div>
+      <p id="tvMsg" class="msg"></p>
+      <button class="link" data-close>Close</button>
+    </div>
+  </div>
+
   <!-- apps sheet -->
   <div class="sheet" id="appsSheet" hidden>
     <div class="sheet-card">
-      <h3>Open an app</h3>
+      <h3>Open an app <small class="hint">Hold an app for options</small></h3>
       <div class="apps-grid" id="appsGrid"></div>
+      <button class="link" id="restoreApps">Restore removed built-in apps</button>
       <button class="link" data-close>Close</button>
     </div>
   </div>
@@ -123,15 +162,62 @@
   <!-- add tile sheet -->
   <div class="sheet" id="addSheet" hidden>
     <div class="sheet-card">
-      <h3>Add a tile</h3>
+      <h3>Add an app or open a link</h3>
       <input id="tName" type="text" placeholder="Name (e.g. Spotify)" maxlength="40">
-      <input id="tUrl" type="url" inputmode="url" autocapitalize="off" autocorrect="off" placeholder="https://open.spotify.com">
+      <input id="tUrl" type="text" enterkeyhint="go" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="spotify.com, or anything to search">
       <input id="tIcon" type="url" inputmode="url" autocapitalize="off" autocorrect="off" placeholder="Icon image URL (optional)">
       <label class="check"><input type="checkbox" id="tTv"> TV mode (smart-TV user agent)</label>
       <div class="sheet-row">
+        <button id="tOpen">Just open</button>
         <button id="tSave" class="primary">Add to TV</button>
       </div>
       <p id="tMsg" class="msg"></p>
+      <button class="link" data-close>Close</button>
+    </div>
+  </div>
+
+  <!-- support PCTV Home (pay what you want) -->
+  <div class="sheet" id="supSheet" hidden>
+    <div class="sheet-card sup">
+      <div class="sup-head"><span class="sup-heart">♥</span><h3 data-i18n="supTitle"></h3></div>
+      <p class="sup-pitch" data-i18n="supPitch"></p>
+      <p class="sup-amount" data-i18n="supAmount"></p>
+      <a class="sup-pay" id="supPay" target="_blank" rel="noopener" data-i18n="supPay"></a>
+      <label class="sup-label" for="supCode" data-i18n="supCodeLabel"></label>
+      <textarea id="supCode" rows="2" autocapitalize="off" autocorrect="off" spellcheck="false"></textarea>
+      <div class="sheet-row"><button id="supRedeem" class="primary" data-i18n="supRedeem"></button></div>
+      <p id="supMsg" class="msg"></p>
+      <div class="sup-did">
+        <span><small data-i18n="supDid"></small><code id="supDid"></code></span>
+        <button id="supCopy" data-i18n="supCopy"></button>
+      </div>
+      <button class="link" id="supLater" data-i18n="supLater"></button>
+    </div>
+  </div>
+
+  <!-- one-time thank you -->
+  <div class="sheet" id="thxSheet" hidden>
+    <div class="sheet-card thx">
+      <div class="thx-heart">♥</div>
+      <h3 data-i18n="thxTitle"></h3>
+      <p data-i18n="thxBody"></p>
+      <p class="thx-sign">Muhammad Maududy</p>
+      <button class="primary" id="thxOk" data-i18n="thxOk"></button>
+    </div>
+  </div>
+
+  <!-- app options (long-press an app) -->
+  <div class="sheet" id="optSheet" hidden>
+    <div class="sheet-card">
+      <h3 id="optTitle">App</h3>
+      <div class="opt-list">
+        <button data-opt="open"><b>Open</b></button>
+        <button data-opt="first"><b>Move to the front</b></button>
+        <button data-opt="left"><b>Move left</b><small>One place earlier</small></button>
+        <button data-opt="right"><b>Move right</b><small>One place later</small></button>
+        <button data-opt="remove" class="danger"><b>Remove from Home</b><small>Tap again to confirm</small></button>
+      </div>
+      <p id="optMsg" class="msg"></p>
       <button class="link" data-close>Close</button>
     </div>
   </div>

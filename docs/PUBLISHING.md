@@ -18,6 +18,16 @@ git push -u origin main
 3. GitHub Actions builds the Windows installers (x64 + arm64) and the macOS DMGs (Apple Silicon + Intel), then creates a **draft release** with all files attached.
 4. Open *Releases* on GitHub, check the draft, and click **Publish**.
 
+### How installed copies update themselves
+
+The Windows installer (not the Store build) checks GitHub Releases 45 seconds after it starts and every 6 hours, using `latest.yml` and the `.blockmap` files that the **windows** job uploads next to the `.exe` files (the app downloads only the changed parts). When a newer version is **published** it downloads quietly in the background, then offers **Restart to update** on the TV, on the phone remote (⏻ menu) and in the tray menu. It never restarts by itself; if nobody taps, it installs the next time the app is quit.
+
+- A **draft** release is invisible to the updater: remember to click **Publish**.
+- Releases marked *pre-release* are ignored.
+- The installer installs for all users (that is what adds the firewall rule), so Windows shows an administrator prompt (UAC) when the update is applied. That prompt can't be clicked from the phone remote, so a PC used as a TV needs a mouse or keyboard nearby for it.
+- macOS copies can't replace themselves while the app is only ad-hoc signed. They just show "New version available" and open the download page.
+- Microsoft Store copies update through the Store.
+
 ## 3. Microsoft Store (free, and works with Smart App Control)
 
 Store apps are signed by Microsoft, so Windows trusts them even with Smart App Control on. Registering as an individual developer is free.
@@ -54,6 +64,30 @@ Without an Apple Developer ID, the DMG is ad-hoc signed and users have to click 
 ## 5. Windows installer signing (optional)
 
 The `.exe` from GitHub Releases is unsigned. SmartScreen warns about it, and Smart App Control blocks it, which is why the Store version is the recommended download. If you get a code-signing certificate later, add a signing step to the `windows` job in `.github/workflows/build.yml` (electron-builder reads `CSC_LINK` / `CSC_KEY_PASSWORD` for a .pfx certificate).
+
+## 6. Supporter unlock codes ("pay what you want")
+
+Copies that aren't unlocked show a small click-through note on the TV after a grace period (7 days or 15 launches) and, at most every 3 days, a support prompt on the phone remote. A signed unlock code removes both for good. Codes are checked offline, so there's no server to run.
+
+**One-time setup**
+
+```bash
+node scripts/gen-keys.js --write
+```
+
+This writes `keys/private.pem` (git-ignored) and puts the public key in `src/server/lib/supporter/config.js`. Commit `config.js`, **never** the `keys/` folder. Back up `private.pem` somewhere safe: without it you can't make codes for this public key. While `PUBLIC_KEY_PEM` is `null`, all supporter features are off.
+
+Also set `SUPPORT_URL` in the same file to your payment page. The phone opens it with `?did=<device id>` added.
+
+**Issuing a code** (after someone pays and sends you their device ID from the phone remote's ⏻ menu):
+
+```bash
+node scripts/issue-code.js --did 7F3A-91C2-0B4D-E6A8-55D1 --id ORDER-123 --amt 25000
+```
+
+Send them the printed code; they paste it on the phone in ⏻ → Support PCTV Home.
+
+**Testing:** `PCTV_FORCE_WATERMARK=1` shows the TV note right away, `PCTV_FORCE_NAG=1` shows the phone prompt on every connection, and `PCTV_WATERMARK_MOVE_MS=20000` moves the note every 20 s.
 
 ## Regenerating icons
 
