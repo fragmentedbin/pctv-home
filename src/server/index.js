@@ -111,6 +111,10 @@ function createServer(opts) {
     savePrefs();
   }
   loadProfile();
+  // pop-ups and forced redirects are stopped unless this profile turned that off
+  const guardIsOn = () => prefs.guard !== false;
+  const applyGuard = () => browser.setGuard({ on: guardIsOn(), sites: () => tiles.map(t => t.url) });
+  applyGuard();
   config.host ||= `pctv-${100 + Math.floor(Math.random() * 900)}.local`; // this PC's name on the home network
   writeJSON('config.json', config);
 
@@ -407,6 +411,14 @@ function createServer(opts) {
     catch { res.json({ ok: false, url }); }
   });
 
+  app.get('/api/guard', auth, (req, res) => res.json({ on: guardIsOn() }));
+  app.post('/api/guard', auth, (req, res) => {
+    prefs.guard = !!req.body?.on; savePrefs(); applyGuard();
+    broadcast({ t: 'guard', on: guardIsOn() }); res.json({ ok: true, on: guardIsOn() });
+  });
+  const onBlocked = b => broadcast({ t: 'blocked', ...b });
+  browser.events.on('blocked', onBlocked);
+
   // open any web address without making a shortcut
   app.post('/api/open-url', auth, async (req, res) => {
     const url = resolveAddress(req.body?.url); // a web address, or a Google search for anything else
@@ -640,7 +652,7 @@ function createServer(opts) {
     if (p.ask && !pinOk(req, res)) return;
     switching = true;
     const before = config.profile;
-    const use = id => { config.profile = id; loadProfile(); writeJSON('config.json', config); };
+    const use = id => { config.profile = id; loadProfile(); applyGuard(); writeJSON('config.json', config); };
     try {
       broadcast({ t: 'switching', name: p.name });
       lock.lockAll(); use(p.id);           // first, so the reopened home screen already shows their apps
@@ -894,7 +906,7 @@ function createServer(opts) {
     browser.events.off('recovered', onRecovered);
     viewers.clear(); browser.setMirror(null);
     clearInterval(lockTimer);
-    browser.events.off('url', enforceLock); browser.events.off('feed', onFeed);
+    browser.events.off('url', enforceLock); browser.events.off('feed', onFeed); browser.events.off('blocked', onBlocked);
     clearTimeout(sleepTimer?.t);
     clearInterval(nowTimer);
     clearInterval(sessionTimer);

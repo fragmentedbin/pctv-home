@@ -37,6 +37,7 @@ A laptop or mini-PC plugged into a TV is a great media player, until you have to
 - **Mirror**: see the TV's page live on your phone and tap it directly. Made for sites like Netflix that are designed for a mouse. Zoom with two fingers, or use it full screen. Copy-protected video can be black on the phone
 - **Sleep timer**: pause and turn the screen off, or put the PC to sleep, after 15 minutes to 2 hours
 - **Profiles**: everyone gets their own apps, sign-ins, Live TV favourites and history. The whole look, TV and phone, takes the colour of the profile in use
+- **No hijacking ads**: a site can't send the TV to another site by itself or open pop-ups. Links you press still work, sign-in windows too, and your phone shows what was stopped with an **Open** button. Switch it off with **Ad guard** in the phone's ⏻ menu
 - **Living background**: soft shapes that rearrange into new patterns by themselves, in the colours of your profile and the selected app. It rests between moves to save power, and stands still when the system asks for less motion
 - **Parental PIN**: lock apps in a profile, or ask for the PIN before a profile opens
 - **PC status on both screens**: battery, Wi-Fi signal and ping, and the Wi-Fi name on the phone

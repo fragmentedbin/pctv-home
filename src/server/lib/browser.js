@@ -10,6 +10,7 @@ const NAV_SCRIPT = require('./tv-nav');
 const { keyEventsFor } = require('./keys');
 const ytTvScript = require('./yt-tv');
 const netflixScript = require('./netflix-feed').script;
+const Guard = require('./guard');
 const APP_VERSION = require('../../../package.json').version;
 
 const events = new EventEmitter(); // emits 'focus' {editable, type, inputmode, autocomplete, name, label, maxlength}
@@ -369,6 +370,60 @@ async function afterLoss(url) {
   if (await launch()) events.emit('recovered', { url, first: crashes.length === 1 });
 }
 
+// ---------- ads that take over the screen ----------
+let guard = { on: true, sites: () => [] };   // sites: addresses of the user's own apps
+const LINK_MS = 4000, OWN_MS = 6000, BLANK_MS = 900;
+const linkOf = c => c.link && Date.now() - c.link.at < LINK_MS ? c.link.url : '';
+const mayGo = (c, to, post) => Guard.mayGo({ from: c.url, to, post, link: linkOf(c), known: new Set([...c.seen, ...guard.sites().map(Guard.siteOf)]) });
+function blocked(c, to) {
+  const site = Guard.siteOf(to), now = Date.now();
+  if (now - (c.told.get(site) || 0) < 8000) return;   // some pages keep trying
+  c.told.set(site, now);
+  console.log(`[guard] stopped ${Guard.siteOf(c.url)} from opening ${site || 'a pop-up'}`);
+  events.emit('blocked', { site, url: site && !Guard.isAdNetwork(to) ? to : '' });
+}
+const guardOn = () => call('Fetch.enable', { patterns: Guard.PATTERNS });
+
+// A page (or a file from a pop-up network) is about to load and waits for our answer.
+function onPaused(c, p) {
+  const { requestId, request } = p;
+  let no = '';
+  if (p.resourceType === 'Document' && p.frameId === c.targetId) {
+    // an allowed page load stays allowed through every server redirect
+    let fine = !!c.okLoad && p.redirectedRequestId === c.okLoad;
+    if (Date.now() - c.own < OWN_MS) { c.own = 0; fine = true; }
+    else if (linkOf(c) === request.url && !Guard.isAdNetwork(request.url)) fine = true;
+    c.okLoad = fine ? requestId : '';
+    if (!fine && !mayGo(c, request.url, request.method === 'POST')) { no = 'Aborted'; blocked(c, request.url); } // Aborted: the page on screen stays
+  } else if (Guard.isAdNetwork(request.url)) no = 'BlockedByClient';
+  (no ? call('Fetch.failRequest', { requestId, errorReason: no }) : call('Fetch.continueRequest', { requestId })).catch(() => {});
+}
+
+// A new tab appeared that we didn't open. Pop-ups are closed; a link you pressed opens in the same tab, so Back works.
+async function onNewTab(c, t) {
+  if (t.type !== 'page' || !guard.on || c.tabs.has(t.targetId) || c.tabs.old || Guard.isTrusted(c.url)) return;
+  const url = t.url || 'about:blank';
+  if (isHome(url) || making || t.targetId === parked?.id) return;
+  if (url === 'about:blank') {
+    if (!c.blank.has(t.targetId)) c.blank.set(t.targetId, setTimeout(() => { c.blank.delete(t.targetId); closePopup(c, t.targetId, ''); }, BLANK_MS));
+    return;
+  }
+  if (!/^https?:/.test(url)) return;
+  clearTimeout(c.blank.get(t.targetId)); c.blank.delete(t.targetId);
+  c.tabs.add(t.targetId);
+  if (Guard.isSignIn(url)) return;                    // "Sign in with Google" needs its own window
+  const go = mayGo(c, url);
+  await closePopup(c, t.targetId, go ? null : url);
+  if (go && conn === c && url !== c.url) { call('Page.navigate', { url }).catch(() => {}); c.own = 0; } // judged like the page's own step
+}
+async function closePopup(c, targetId, url) {
+  c.tabs.add(targetId);
+  if (conn !== c) return;
+  await call('Target.closeTarget', { targetId }).catch(() => {});
+  if (url !== null) blocked(c, url);
+  call('Page.bringToFront').catch(() => {});
+}
+
 async function listPages() {
   const r = await fetch(`${CDP}/json/list`, { signal: AbortSignal.timeout(1500) });
   const all = await r.json();
@@ -386,7 +441,9 @@ async function connect() {
   if (!pages.length) throw new Error('no page target');
   const page = pages.find(p => p.id === wantedTarget) || pages.find(p => !parked || p.id !== parked.id) || pages[0];
   const ws = new WebSocket(page.webSocketDebuggerUrl); // no Origin header -> allowed by Chrome
-  const c = { ws, targetId: page.id, pending: new Map(), nextId: 1, url: page.url, incognito, profileDir };
+  const c = { ws, targetId: page.id, pending: new Map(), nextId: 1, url: page.url, incognito, profileDir,
+    own: 0, okLoad: '', link: null, seen: new Set([Guard.siteOf(page.url)]), told: new Map(), blank: new Map(), tabs: new Set() };
+  c.tabs.old = true; // tabs reported before we are set up were there already
   await new Promise((res, rej) => { ws.once('open', res); ws.once('error', rej); });
   ws.on('message', raw => {
     const msg = JSON.parse(raw);
@@ -406,6 +463,12 @@ async function connect() {
         const { x, y } = JSON.parse(msg.params.payload);
         call('Input.dispatchMouseEvent', { type: 'mouseMoved', x: +x, y: +y, button: 'none' }).catch(() => {});
       } catch {}
+    } else if (msg.method === 'Fetch.requestPaused') {
+      onPaused(c, msg.params);
+    } else if (msg.method === 'Target.targetCreated' || msg.method === 'Target.targetInfoChanged') {
+      if (c.tabs.old) c.tabs.add(msg.params.targetInfo.targetId); else onNewTab(c, msg.params.targetInfo);
+    } else if (msg.method === 'Runtime.bindingCalled' && msg.params.name === '__tvLink') {
+      c.link = { url: Guard.bare(msg.params.payload), at: Date.now() };
     } else if (msg.method === 'Inspector.targetCrashed') { // only this page died ("Aw, Snap!")
       console.warn('[browser] the page crashed, reloading it');
       if (crashAllowed()) call('Page.navigate', { url: crashes.length === 1 ? c.url : homeUrl }).catch(() => {});
@@ -413,6 +476,7 @@ async function connect() {
       onCastFrame(c, msg.params);
     } else if (msg.method === 'Page.frameNavigated' && !msg.params.frame.parentId) {
       c.url = msg.params.frame.url;
+      c.seen.add(Guard.siteOf(c.url));
       events.emit('url', c.url);
       onFocusReport({ editable: false }); // new page in the main frame
     }
@@ -436,6 +500,12 @@ async function connect() {
     if (!defaultUA) {
       try { defaultUA = (await call('Browser.getVersion')).userAgent.replace('HeadlessChrome', 'Chrome'); } catch {}
     }
+    await call('Runtime.addBinding', { name: '__tvLink' });
+    await call('Page.addScriptToEvaluateOnNewDocument', { source: Guard.LINK_SCRIPT });
+    await call('Runtime.evaluate', { expression: Guard.LINK_SCRIPT });
+    await call('Target.setDiscoverTargets', { discover: true });
+    c.tabs.old = false;
+    if (guard.on) await guardOn();
     const page = pageScript();
     c.pageScriptId = (await call('Page.addScriptToEvaluateOnNewDocument', { source: page })).identifier;
     await call('Runtime.evaluate', { expression: page }); // page already open
@@ -474,6 +544,7 @@ function call(method, params = {}) {
   const c = conn;
   if (!c) return Promise.reject(new Error('not connected'));
   const id = c.nextId++;
+  if (/^Page\.(navigate|navigateToHistoryEntry|reload)$/.test(method)) c.own = Date.now(); // our own step, not the page's
   return new Promise((resolve, reject) => {
     c.pending.set(id, { resolve, reject });
     c.ws.send(JSON.stringify({ id, method, params }));
@@ -620,7 +691,12 @@ async function switchTo(id) {
   } finally { wantedTarget = null; }
 }
 
+let making = 0; // we are opening a tab ourselves
 async function newTab(url) {
+  making++;
+  try { return await makeTab(url); } finally { setTimeout(() => making--, 500); }
+}
+async function makeTab(url) {
   try {
     const r = await fetch(`${CDP}/json/new?${encodeURI(url)}`, { method: 'PUT', signal: AbortSignal.timeout(3000) });
     const t = await r.json();
@@ -737,6 +813,12 @@ module.exports = {
     console.log(`[browser] secure DNS -> ${v}, restarting the kiosk`);
     await module.exports.restartBrowser();
     return true;
+  },
+
+  /** Stop pages from sending the TV to another site or opening pop-ups. */
+  setGuard(g) {
+    const was = guard.on; guard = { ...guard, ...g };
+    if (conn && was !== guard.on) (guard.on ? guardOn() : call('Fetch.disable')).catch(e => console.warn('[guard]', e.message));
   },
 
   /** Incognito: restart the kiosk with an empty throwaway profile (or back to the normal one). */

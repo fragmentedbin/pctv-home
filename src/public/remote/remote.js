@@ -53,6 +53,8 @@
       if (m.t === 'timer') onTimer(m);
       if (m.t === 'profiles') onProfiles(m);
       if (m.t === 'locked') notice(`${m.name} is locked. Open it from the apps list with the PIN`);
+      if (m.t === 'blocked') onBlocked(m);
+      if (m.t === 'guard') drawGuard(m.on);
       if (m.t === 'iptv' && !$('#tvSheet').hidden) refreshTv();
       if (m.t === 'media') $('#mediaBar').hidden = !m.on;
       if (m.t === 'update') onUpdate(m);
@@ -1071,6 +1073,32 @@
   }
 
   // the "for you" rows on the TV's Home, per profile
+  // ---------- pop-ups and forced redirects ----------
+  let blockedUrl = '', blockedT = null;
+  function onBlocked(m) {
+    const n = $('#blocked');
+    n.querySelector('span').textContent = m.site ? `Stopped ${m.site} from opening` : 'Stopped a pop-up';
+    blockedUrl = m.url; n.querySelector('button').hidden = !m.url; n.hidden = false;
+    clearTimeout(blockedT); blockedT = setTimeout(() => { n.hidden = true; }, 7000);
+  }
+  $('#blocked button').addEventListener('click', async () => {
+    const url = blockedUrl; $('#blocked').hidden = true;
+    const r = await withPin('Open this site', pin => api('/api/open-url', { url, pin })).catch(() => ({ error: 1 }));
+    if (r && (r.error || r.ok === false)) notice('Could not open it on the TV');
+  });
+  let guardOn = true;
+  function drawGuard(on) {
+    guardOn = on; $('#guardSys').setAttribute('aria-pressed', on);
+    $('#guardSys small').textContent = on ? 'On' : 'Off';
+  }
+  drawGuard(true);
+  $('#guardSys').addEventListener('click', async () => {
+    try {
+      const r = await (await api('/api/guard', { on: !guardOn })).json(); drawGuard(r.on);
+      $('#sysMsg').textContent = r.on ? 'Pop-ups and redirects to other sites are stopped' : 'Sites can open pop-ups and other sites';
+    } catch { $('#sysMsg').textContent = 'The PC did not answer'; }
+  });
+  const loadGuard = async () => { try { drawGuard((await (await api('/api/guard', null, 'GET')).json()).on); } catch {} };
   const feedBtns = [...document.querySelectorAll('[data-feed]')];
   function drawFeed(b, on) {
     const name = b.dataset.feed === 'netflix' ? 'Netflix' : 'YouTube';
@@ -1085,7 +1113,7 @@
   }); });
 
   $('#sysBtn').addEventListener('click', () => {
-    loadScreens(); loadFeed();
+    loadScreens(); loadFeed(); loadGuard();
     document.querySelectorAll('.sheet').forEach(s => (s.hidden = true));
     $('#sysMsg').textContent = '';
     $('#sysSheet').hidden = false;

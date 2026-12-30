@@ -422,3 +422,10 @@ button.primary { background: var(--accent); color: var(--on-primary); font-weigh
   .round { height: 46px; } .media button, .vol button, .media .play { height: 44px; } .vol button span { display: none; }
 }
 .pad { min-height: 0; } /* takes what is free, like the D-pad */
+
+/* a stopped pop-up or redirect, with a way to open it after all */
+.blocked:not([hidden]) { display: flex; align-items: center; gap: 12px; text-align: left; padding: 8px 8px 8px 18px; border-radius: 28px; z-index: 9; }
+.blocked span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.blocked button { flex: none; min-height: 44px; padding: 0 18px; border: 0; border-radius: 22px; background: var(--primary); color: var(--on-primary); font: inherit; font-weight: 600; }
+.blocked button[hidden] { display: none; } .blocked:has(button[hidden]) { min-height: 48px; }
+.sys-group:not(.power) > .tile:last-child:nth-child(odd) { grid-column: 1 / -1; }
