@@ -29,7 +29,7 @@ A laptop or mini-PC plugged into a TV is a great media player, until you have to
 - **Keyboard pops up by itself** when a text field is selected on the TV (email, password, search), and one-time-code fields get your phone's SMS code suggestion
 - **D-pad works on normal websites** such as Netflix, Disney+ and Vidio: a focus ring, real hover previews, and row scrolling
 - **YouTube's TV interface** (youtube.com/tv) in full screen
-- **YouTube for you**: a row on Home with your own YouTube recommendations, for each profile. It fills in after you open YouTube signed in, and updates each time you open it. Hidden when YouTube is locked, and you can turn it off on the phone (⏻ menu)
+- **YouTube and Netflix for you**: rows on Home with what your own YouTube recommends and, from Netflix, what you were watching followed by its suggestions. Separate for each PCTV profile. Each row fills in after you open that app signed in, and updates each time you open it. Hidden when the app is locked, and you can turn each one off on the phone (⏻ menu)
 - **Add any website** as a tile, or just open a link once without saving it, from the TV or your phone. Type it like a browser address bar: `netflix.com`, or just words to search Google
 - **Hold OK for app options**: open, move (← → to reorder) or remove an app. On the phone, hold an app in the ▦ list
 - **Live TV**: free channels by country, with favourites, recent channels and a programme guide where one is published. Channels that don't work are moved out of the way automatically

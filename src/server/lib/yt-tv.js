@@ -8,7 +8,7 @@
 // Ported from VacuumTube (https://github.com/shy1132/VacuumTube), MIT License,
 // Copyright (c) 2025-2026 shy. See THIRD_PARTY_NOTICES.md.
 const os = require('os');
-const { HOME_FEEDS, MAX, pickVideos } = require('./yt-feed');
+const { HOME_FEEDS, MAX, pickVideos } = require('./feed');
 
 function osInfo() {
   if (process.platform === 'win32') return { name: 'Windows', version: os.release().split('.').slice(0, 2).join('.') };

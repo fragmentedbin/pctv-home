@@ -1050,15 +1050,18 @@
     } catch {}
   }
 
-  // the "YouTube for you" row on the TV's Home, per profile
-  let feedOn = true;
-  function drawFeed(on) {
-    feedOn = on; $('#feedRow').setAttribute('aria-pressed', on);
-    $('#feedTitle').textContent = 'YouTube row on Home: ' + (on ? 'on' : 'off');
-    $('#feedSub').textContent = on ? 'Your recommendations, updated each time YouTube opens. Tap to turn off and forget them' : 'Tap to show your YouTube recommendations on the TV';
+  // the "for you" rows on the TV's Home, per profile
+  const feedBtns = [...document.querySelectorAll('[data-feed]')];
+  function drawFeed(b, on) {
+    const name = b.dataset.feed === 'netflix' ? 'Netflix' : 'YouTube';
+    b.setAttribute('aria-pressed', on);
+    b.querySelector('b').textContent = `${name} row on Home: ${on ? 'on' : 'off'}`;
+    b.querySelector('small').textContent = on ? `Updated each time ${name} opens. Tap to turn off and forget the list` : `Tap to show what ${name} recommends on the TV`;
   }
-  const loadFeed = async () => { try { drawFeed((await (await api('/api/feed', null, 'GET')).json()).on); } catch {} };
-  $('#feedRow').addEventListener('click', async () => { try { drawFeed((await (await api('/api/feed', { on: !feedOn })).json()).on); } catch { $('#sysMsg').textContent = 'The TV did not answer'; } });
+  const loadFeed = async () => { try { const f = await (await api('/api/feed', null, 'GET')).json(); feedBtns.forEach(b => drawFeed(b, f[b.dataset.feed].on)); } catch {} };
+  feedBtns.forEach(b => { drawFeed(b, true); b.addEventListener('click', async () => {
+    try { drawFeed(b, (await (await api('/api/feed', { site: b.dataset.feed, on: b.getAttribute('aria-pressed') !== 'true' })).json()).on); } catch { $('#sysMsg').textContent = 'The TV did not answer'; }
+  }); });
 
   $('#sysBtn').addEventListener('click', () => {
     loadScreens(); loadFeed();

@@ -9,6 +9,7 @@ const { EventEmitter } = require('events');
 const NAV_SCRIPT = require('./tv-nav');
 const { keyEventsFor } = require('./keys');
 const ytTvScript = require('./yt-tv');
+const netflixScript = require('./netflix-feed').script;
 const APP_VERSION = require('../../../package.json').version;
 
 const events = new EventEmitter(); // emits 'focus' {editable, type, inputmode, autocomplete, name, label, maxlength}
@@ -372,8 +373,9 @@ async function connect() {
     } else if (msg.method === 'Runtime.bindingCalled' && msg.params.name === '__tvFocus') {
       try { onFocusReport(JSON.parse(msg.params.payload)); } catch {}
     } else if (msg.method === 'Runtime.bindingCalled' && msg.params.name === '__tvFeed') {
-      // recommendations from YouTube's TV home; never from incognito, and only for the profile this window belongs to
-      try { if (!c.incognito && /^https:\/\/www\.youtube\.com\/tv\b/.test(c.url)) events.emit('feed', JSON.parse(msg.params.payload), c.profileDir); } catch {}
+      // what YouTube's or Netflix's home screen recommends; never from incognito, and only for the profile this window belongs to
+      const site = /^https:\/\/www\.youtube\.com\/tv\b/.test(c.url) ? 'youtube' : /^https:\/\/www\.netflix\.com\//.test(c.url) ? 'netflix' : '';
+      try { if (site && !c.incognito) events.emit('feed', site, JSON.parse(msg.params.payload), c.profileDir); } catch {}
     } else if (msg.method === 'Runtime.bindingCalled' && msg.params.name === '__tvHover') {
       // D-pad focus -> a real (trusted) mouse-over inside the page; the OS pointer doesn't move
       try {
@@ -603,7 +605,7 @@ async function newTab(url) {
 // Everything injected into each page: focus/keyboard hook, pointer hide, YouTube TV fixes.
 function pageScript() {
   const browserVersion = ((defaultUA || '').match(/(?:Chrome|Edg)\/([\d.]+)/) || [])[1];
-  return FOCUS_SCRIPT.replace('__PCTV_YT_MODE__', ytMode) + '\n' + ytTvScript({ browserVersion, version: APP_VERSION });
+  return FOCUS_SCRIPT.replace('__PCTV_YT_MODE__', ytMode) + '\n' + ytTvScript({ browserVersion, version: APP_VERSION }) + '\n' + netflixScript();
 }
 
 async function setUA(ua) {

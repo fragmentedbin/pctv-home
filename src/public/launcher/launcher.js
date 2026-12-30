@@ -151,49 +151,69 @@
     setFocus(items[Math.min(lastMainFocus, items.length - 1)]);
   }
 
-  // ---------- YouTube for you ----------
-  // The recommendations YouTube showed last time it was open here (see lib/yt-feed.js on the server).
-  const vidRow = $('#videos');
-  let videos = [];
-  function thumb(id) {
+  // ---------- YouTube / Netflix for you ----------
+  // What each app recommended last time it was open here (see lib/feed.js on the server).
+  const sites = [...document.querySelectorAll('.sect[data-site]')].map(box => ({ site: box.dataset.site, box, row: box.querySelector('.row'), title: box.querySelector('h2').textContent, videos: [] }));
+  const videoOf = el => { const s = sites.find(x => x.site === el?.dataset.site); const v = s?.videos.find(x => x.id === el.dataset.video); return v && { ...v, site: s.site, row: s.title }; };
+  function thumb(site, v) {
     const img = new Image();
     img.alt = ''; img.referrerPolicy = 'no-referrer';
-    const small = () => { img.onload = img.onerror = null; img.src = `https://i.ytimg.com/vi/${id}/mqdefault.jpg`; };
+    if (site === 'netflix') {
+      img.onerror = () => { const b = document.createElement('b'); b.className = 'no-pic'; b.textContent = v.title; img.replaceWith(b); };
+      img.src = v.pic; return img;
+    }
+    const small = () => { img.onload = img.onerror = null; img.src = `https://i.ytimg.com/vi/${v.id}/mqdefault.jpg`; };
     img.onload = () => { if (img.naturalWidth < 200) small(); };   // older videos have no large picture: YouTube sends a grey stub
     img.onerror = small;
-    img.src = `https://i.ytimg.com/vi/${id}/hq720.jpg`;
+    img.src = `https://i.ytimg.com/vi/${v.id}/hq720.jpg`;
     return img;
   }
-  function buildVideo(v) {
+  const videoMeta = v => [v.by, v.len, v.cont && (v.pct ? `Continue watching · ${v.pct}% watched` : 'Continue watching')].filter(Boolean).join(' · ');
+  function buildVideo(site, v) {
     const el = document.createElement('div');
-    el.className = 'tile vid focusable'; el.tabIndex = -1; el.dataset.video = v.id;
-    el.setAttribute('role', 'button'); el.setAttribute('aria-label', [v.title, v.by, v.len].filter(Boolean).join(', '));
-    const card = document.createElement('div'); card.className = 'card'; card.append(thumb(v.id));
+    el.className = 'tile vid focusable'; el.tabIndex = -1; el.dataset.video = v.id; el.dataset.site = site;
+    el.setAttribute('role', 'button'); el.setAttribute('aria-label', [v.title, videoMeta(v)].filter(Boolean).join(', '));
+    const card = document.createElement('div'); card.className = 'card'; card.append(thumb(site, v));
     if (v.len) { const s = document.createElement('span'); s.className = 'len'; s.textContent = v.len; card.append(s); }
+    if (v.pct) { const s = document.createElement('span'); s.className = 'seen'; s.style.setProperty('--w', v.pct + '%'); card.append(s); }
     const label = document.createElement('div'); label.className = 'label'; label.textContent = v.title;
     el.append(card, label);
-    el.addEventListener('click', () => openVideo(v));
+    el.addEventListener('click', () => openVideo(site, v));
     return el;
   }
   async function loadFeed() {
-    let next = [];
-    try { next = (await (await fetch('/api/feed')).json()).videos || []; } catch { return; }
-    if (JSON.stringify(next) === JSON.stringify(videos)) return;
-    const at = vidRow.contains(focused) ? focused.dataset.video : null;
-    videos = next;
-    vidRow.replaceChildren(...videos.map(buildVideo));
-    $('#feed').hidden = !videos.length;
-    document.body.classList.toggle('has-feed', !!videos.length);
-    if (at) setFocus([...vidRow.children].find(e => e.dataset.video === at) || vidRow.firstChild || row.firstChild);
+    let all;
+    try { all = await (await fetch('/api/feed')).json(); } catch { return; }
+    for (const s of sites) {
+      const next = all[s.site]?.videos || [];
+      if (JSON.stringify(next) === JSON.stringify(s.videos)) continue;
+      const at = s.row.contains(focused) ? focused.dataset.video : null;
+      s.videos = next;
+      s.row.replaceChildren(...next.map(v => buildVideo(s.site, v)));
+      s.box.hidden = !next.length;
+      if (at) setFocus([...s.row.children].find(e => e.dataset.video === at) || s.row.firstChild || row.firstChild);
+    }
+    const n = sites.filter(s => s.videos.length).length;
+    document.body.classList.toggle('has-feed', n > 0);
+    document.body.classList.toggle('has-feeds', n > 1);
+    slideRows();
   }
-  async function openVideo(v) {
-    const yt = tiles.find(t => t.id === 'youtube');
-    if (yt) showSplash(yt);
+  // Two rows fit on the screen. With three, the last one peeks in from below, and moving to it slides them all up.
+  function slideRows() {
+    const all = [...document.querySelectorAll('.sect:not([hidden])')], at = Math.max(0, all.indexOf(focused?.closest('.sect')));
+    const first = Math.max(0, at - 1);
+    all.forEach((s, i) => s.classList.toggle('away', i < first));
+    $('#rows').style.transform = first ? `translateY(-${all[first].offsetTop - all[0].offsetTop}px)` : '';
+  }
+  addEventListener('resize', slideRows);
+  async function openVideo(site, v) {
+    const t = tiles.find(x => x.id === site);
+    if (t) showSplash(t);
     try {
-      const r = await (await post('/api/feed/open', { id: v.id })).json();
+      const r = await (await post('/api/feed/open', { site, id: v.id })).json();
       if (r.url) location.href = r.url;
       else if (!r.ok) { $('#splash').hidden = true; toast(r.error); loadFeed(); }
-    } catch { $('#splash').hidden = true; toast('Could not open the video'); }
+    } catch { $('#splash').hidden = true; toast('Could not open it'); }
   }
 
   // ---------- ambient backdrop + hero ----------
@@ -215,8 +235,8 @@
 
     const i = el.dataset.index;
     const t = i !== undefined ? tiles[+i] : null;
-    const v = videos.find(x => x.id === el.dataset.video);
-    const key = t ? t.id : v ? 'v:' + v.id : 'add';
+    const v = videoOf(el);
+    const key = t ? t.id : v ? v.site + ':' + v.id : 'add';
     if (key === heroKey) return;
     heroKey = key;
     const hero = $('#hero');
@@ -231,9 +251,9 @@
       $('#heroMeta').innerHTML = meta.join('');
       $('#heroCta').innerHTML = '<kbd>OK</kbd><span>to open</span><span class="cta-sep"></span><kbd>Hold OK</kbd><span>for options</span>';
     } else if (v) {
-      $('#heroKicker').textContent = 'YouTube for you';
+      $('#heroKicker').textContent = v.row;
       $('#heroTitle').textContent = v.title;
-      $('#heroMeta').textContent = [v.by, v.len].filter(Boolean).join(' · ');
+      $('#heroMeta').textContent = videoMeta(v);
       $('#heroCta').innerHTML = '<kbd>OK</kbd><span>to watch</span>';
     } else {
       $('#heroKicker').textContent = 'Customize';
@@ -265,6 +285,7 @@
       else if (r.left < rr.left + pad) row.scrollLeft -= (rr.left + pad) - r.left;
       updateAmbient(el);
     }
+    if (activeLayer() === $('#main')) slideRows();
     if (activeLayer() === $('#main')) lastMainFocus = Math.max(0, layerItems().indexOf(el));
   }
 

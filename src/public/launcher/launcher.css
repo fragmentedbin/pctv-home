@@ -369,8 +369,10 @@ html.saving *, html.saving *::before, html.saving *::after { animation: none !im
   *, *::before, *::after { animation-duration: .01ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; transition-delay: 0s !important; scroll-behavior: auto !important; }
 }
 
-/* ---------- YouTube for you: a second row, so everything above gets a little tighter ---------- */
-#feed[hidden] { display: none; }
+/* ---------- YouTube / Netflix for you: a second row, so everything above gets a little tighter ---------- */
+.sect[hidden] { display: none; }
+#rows { position: relative; transition: transform .35s var(--ease); }
+.sect { transition: opacity .25s; } .sect.away { opacity: 0; pointer-events: none; }
 .has-feed { --tile-w: clamp(150px, min(14vw, 25vh), 320px); }
 .has-feed .hero { margin-top: 3vh; min-height: 0; }
 .has-feed .hero-title { font-size: clamp(1.8rem, min(3.6vw, 6vh), 4rem); margin: .5rem 0 .6rem; }
@@ -380,6 +382,9 @@ html.saving *, html.saving *::before, html.saving *::after { animation: none !im
 .has-feed .row { padding-bottom: 36px; }
 .has-feed .tile:not(.moving) .label, .has-feed .hero.on-video .hero-cta { display: none; } /* the big title above already says it */
 .has-feed .foot { min-height: calc(3vh + 30px); }
+/* a third row: only its heading shows until you move down to it */
+.has-feeds .legend { display: none; } .has-feeds .foot { min-height: 0; padding: 0; }
+.has-feeds .sect:last-child { height: clamp(44px, 7vh, 80px); }
 /* the pairing code moves beside the title, or stays below when something is playing there */
 .has-feed .qr-card { position: fixed; right: var(--gutter); top: 18vh; z-index: 3; background: rgba(20,22,28,.94); }
 .has-feed:has(#np:not([hidden])) .qr-card { top: auto; bottom: 2vh; }
@@ -388,3 +393,5 @@ html.saving *, html.saving *::before, html.saving *::after { animation: none !im
 .vid .card img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .vid .card::before { display: none; }
 .vid .len { position: absolute; right: 8px; bottom: 8px; padding: .15em .5em; border-radius: 6px; background: rgba(0,0,0,.8); color: #fff; font-size: .85rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+.vid .seen { position: absolute; left: 8px; right: 8px; bottom: 8px; height: 5px; border-radius: 3px; background: linear-gradient(90deg, #e50914 var(--w), rgba(255,255,255,.35) var(--w)); }
+.vid .no-pic { padding: 0 12px; font-size: 1rem; text-align: center; }
