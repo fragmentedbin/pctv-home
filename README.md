@@ -42,6 +42,9 @@ A laptop or mini-PC plugged into a TV is a great media player, until you have to
 - **Incognito mode** for guests: one press restarts the TV browser with an empty profile (no logins, history or cookies). Turning it off brings your accounts back and deletes everything from the session
 - **Power controls**: reload the page, restart, sleep, restart or shut down the PC from your phone
 - **Runs quietly in the tray or menu bar**, starts with your computer, and works without an internet account
+- **Made to run as a stand-alone TV**: starts with the computer, keeps the PC awake while it is plugged in so the phone can always connect, and starts again by itself if it or the TV browser crashes
+- **Screensaver with the QR code**: a dim clock and the code for the phone, moving around on black, and then the screen turns off to save power
+- **The phone finds the TV again** when your router gives the PC a new address: the TV has its own name on your network, such as `pctv-482.local` (some Android phones don't support this; scan the QR code again there)
 
 <p align="center">
   <img src="docs/images/remote.jpg" alt="Phone remote" width="260">

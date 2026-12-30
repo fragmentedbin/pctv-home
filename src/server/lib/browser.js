@@ -311,12 +311,14 @@ function launch() {
   return launching;
 }
 
+const folderOf = b => incognito ? incognitoDir() : `${profileDir}-${/edge/i.test(b.name) ? 'edge' : 'chrome'}`;
 function spawnBrowser() {
   const b = findBrowser();
   if (!b) { console.error('[browser] Chrome/Edge not found.'); return false; }
   if (incognito) wipeIncognito(); // every incognito launch starts empty
   // separate profile per browser; incognito gets a throwaway one
-  const dataDir = incognito ? incognitoDir() : `${profileDir}-${/edge/i.test(b.name) ? 'edge' : 'chrome'}`;
+  const dataDir = runningDir = folderOf(b);
+  closing = false;
   prepareProfile(dataDir);
   const args = [
     '--kiosk', homeUrl,
@@ -343,6 +345,28 @@ function spawnBrowser() {
   console.log(`[browser] launching ${b.name} in kiosk mode${incognito ? ' (incognito)' : ''}`);
   spawn(b.path, args, { detached: true, stdio: 'ignore' }).unref();
   return true;
+}
+
+// ---------- crashes ----------
+// The TV has to come back by itself. Chrome writes down whether it was closed or crashed, so
+// closing the window on purpose (Alt+F4) still closes it. Gives up after a few crashes in a row.
+let closing = false;         // we asked the browser to close
+let runningDir = null;       // the profile folder of the browser we started
+let crashes = [];
+function crashAllowed() {
+  const now = Date.now();
+  crashes = crashes.filter(t => now - t < 10 * 60000);
+  if (crashes.length >= 3) { console.error('[browser] keeps crashing, not starting it again'); return false; }
+  return crashes.push(now);
+}
+async function afterLoss(url) {
+  await new Promise(r => setTimeout(r, 1500));
+  if (closing || launching || conn || await cdpAlive()) return; // on purpose, or only the tab went away
+  const dir = runningDir || (findBrowser() && folderOf(findBrowser()));
+  if (!dir || readJson(path.join(dir, 'Default', 'Preferences'))?.profile?.exit_type !== 'Crashed' || !crashAllowed()) return;
+  console.warn('[browser] crashed, starting it again');
+  parked = null;
+  if (await launch()) events.emit('recovered', { url, first: crashes.length === 1 });
 }
 
 async function listPages() {
@@ -382,6 +406,9 @@ async function connect() {
         const { x, y } = JSON.parse(msg.params.payload);
         call('Input.dispatchMouseEvent', { type: 'mouseMoved', x: +x, y: +y, button: 'none' }).catch(() => {});
       } catch {}
+    } else if (msg.method === 'Inspector.targetCrashed') { // only this page died ("Aw, Snap!")
+      console.warn('[browser] the page crashed, reloading it');
+      if (crashAllowed()) call('Page.navigate', { url: crashes.length === 1 ? c.url : homeUrl }).catch(() => {});
     } else if (msg.method === 'Page.screencastFrame') {
       onCastFrame(c, msg.params);
     } else if (msg.method === 'Page.frameNavigated' && !msg.params.frame.parentId) {
@@ -390,12 +417,13 @@ async function connect() {
       onFocusReport({ editable: false }); // new page in the main frame
     }
   });
-  ws.on('close', () => { if (conn === c) { conn = null; onFocusReport({ editable: false }); mirror?.(null); } });
+  ws.on('close', () => { if (conn === c) { conn = null; onFocusReport({ editable: false }); mirror?.(null); afterLoss(c.url).catch(() => {}); } });
   conn = c;
   events.emit('url', c.url);
   console.log(`[browser] DevTools connected to ${page.url.slice(0, 60)}`);
   try { // focus detection for text fields (email, password, OTP...)
     await call('Page.enable');
+    call('Inspector.enable').catch(() => {});
     await call('Runtime.enable');
     await call('Runtime.addBinding', { name: '__tvFocus' });
     await call('Runtime.addBinding', { name: '__tvHover' });
@@ -962,6 +990,7 @@ module.exports = {
 
   /** Close the kiosk browser window. */
   async closeBrowser() {
+    closing = true;
     try { await connect(); await call('Browser.close'); } catch {}
     conn = null; parked = null;
   },

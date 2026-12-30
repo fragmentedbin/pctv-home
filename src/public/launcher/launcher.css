@@ -340,6 +340,9 @@ body.incognito .backdrop { filter: grayscale(.85) brightness(.75); }
 .saver-date { font-size: clamp(1rem, 1.6vw, 1.8rem); margin-top: .5em; color: #565b63; }
 .saver-np { font-size: clamp(.9rem, 1.3vw, 1.5rem); margin-top: .8em; color: #565b63; overflow: hidden; text-overflow: ellipsis; }
 .saver-np:empty { display: none; }
+/* grey instead of white: easy on the eyes and on OLED, and phones still read it */
+.saver-qr { display: flex; align-items: center; gap: 1.2em; margin-top: 2em; font-size: clamp(.9rem, 1.3vw, 1.5rem); color: #565b63; }
+.saver-qr img { width: clamp(120px, 19vh, 300px); aspect-ratio: 1; border-radius: 8px; opacity: .55; }
 /* while it shows: nothing animates or repaints behind it */
 html.saving body > *:not(.saver) { display: none !important; }
 html.saving *, html.saving *::before, html.saving *::after { animation: none !important; transition: none !important; }

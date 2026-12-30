@@ -1,11 +1,12 @@
 // PCTV Home desktop app: runs the TV/remote server in the background (tray /
 // menu bar), opens the kiosk browser, and shows a small control panel for pairing.
-const { app, BrowserWindow, Tray, Menu, nativeImage, shell, dialog, systemPreferences, screen } = require('electron');
+const { app, BrowserWindow, Tray, Menu, nativeImage, shell, dialog, systemPreferences, screen, powerSaveBlocker, powerMonitor } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { createServer } = require('../server');
 const { createWatermark } = require('./watermark');
 const { createUpdater } = require('./updater');
+const { startGuard, mayRestart } = require('./guard');
 let electronUpdater = null; // missing until `npm install` has fetched it: then updating is simply off
 try { electronUpdater = require('electron-updater').autoUpdater; } catch (e) { console.warn('[update] electron-updater not installed:', e.message); }
 
@@ -19,7 +20,7 @@ app.setAppUserModelId('com.fragmentedbin.pctvhome');
 
 // ---------- settings ----------
 const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
-let settings = { openOnStart: true, firstRun: true, browser: 'auto', youtubeFill: 'auto', uiScale: 'auto', display: 'primary', secureDns: 'off', autoUpdate: true, screensaver: 5, screenOff: 30 };
+let settings = { openOnStart: true, firstRun: true, browser: 'auto', youtubeFill: 'auto', uiScale: 'auto', display: 'primary', secureDns: 'off', autoUpdate: true, screensaver: 5, screenOff: 30, keepAwake: true };
 
 // ---------- TV size (kiosk UI scale) ----------
 // 'auto' sizes websites for viewing from the couch on whatever screen the kiosk is
@@ -136,6 +137,38 @@ function trayImage() {
   return nativeImage.createFromPath(path.join(ICONS, 'tray.png'));
 }
 
+// ---------- keep awake ----------
+// mode 'screen' = Home is showing and has its own screensaver; 'pc' = only the PC stays on.
+// Not on battery: a laptop would run empty.
+let blocker = null;           // { id, type }
+function keepAwake(mode) {
+  const type = settings.keepAwake === false || powerMonitor.isOnBatteryPower() ? null
+    : mode === 'screen' && settings.screensaver ? 'prevent-display-sleep' : 'prevent-app-suspension';
+  if (type === (blocker?.type || null)) return;
+  const old = blocker;
+  blocker = type ? { id: powerSaveBlocker.start(type), type } : null;
+  if (old) powerSaveBlocker.stop(old.id);
+}
+
+// ---------- crashes ----------
+let stopGuard = null;         // ends the helper that restarts the app after a crash
+const crashFile = f => path.join(app.getPath('userData'), f);
+// Without this, an error shows a dialog that nobody at a TV can answer. Usually the app is still fine:
+// write it down, and restart only if the server stopped answering.
+process.on('uncaughtException', e => {
+  console.error('[crash]', e);
+  try {
+    const f = crashFile('errors.log');
+    if (fs.existsSync(f) && fs.statSync(f).size > 200000) fs.rmSync(f);
+    fs.appendFileSync(f, `${new Date().toISOString()} v${app.getVersion()} ${e?.stack || e}\n`);
+  } catch {}
+  if (!server) return;
+  setTimeout(async () => {
+    try { await fetch(`http://localhost:${PORT}/health`, { signal: AbortSignal.timeout(5000) }); }
+    catch { if (!app.isQuitting && mayRestart(crashFile('restarts.json'))) restart(); }
+  }, 2000);
+});
+
 // ---------- updates ----------
 function installUpdate() {
   const u = updater.state();
@@ -205,7 +238,7 @@ function startWatermark() {
 }
 
 function restart() {
-  app.isQuitting = true;
+  app.isQuitting = true; stopGuard?.();
   try { server?.stop(); } catch {}
   app.relaunch({ args: process.argv.slice(1).filter(a => a !== '--background').concat('--background') });
   app.exit(0);
@@ -222,7 +255,7 @@ function ensureAccessibility() {
 // ---------- start ----------
 app.on('second-instance', showPanel);
 app.on('window-all-closed', e => e.preventDefault?.()); // stay in the tray
-app.on('before-quit', () => { app.isQuitting = true; watermark?.destroy(); server?.stop(); });
+app.on('before-quit', () => { app.isQuitting = true; stopGuard?.(); watermark?.destroy(); server?.stop(); });
 app.on('activate', showPanel); // macOS dock click
 
 app.whenReady().then(async () => {
@@ -239,6 +272,7 @@ app.whenReady().then(async () => {
     secureDns: settings.secureDns,
     uiScale: effectiveScale(),
     windowPosition: kioskPosition(effectiveScale()),
+    announce: true,
     watchDir: DEV ? path.join(__dirname, '..') : null,
     onRestart: restart,
     app: {
@@ -255,10 +289,13 @@ app.whenReady().then(async () => {
         autoUpdate: settings.autoUpdate !== false,
         screensaver: settings.screensaver ?? 5,
         screenOff: settings.screenOff ?? 30,
+        keepAwake: settings.keepAwake !== false,
+        awake: !!blocker, onBattery: powerMonitor.isOnBatteryPower(),
         update: updater?.state() || null,
         packaged: app.isPackaged,
         accessibility: process.platform === 'darwin' ? systemPreferences.isTrustedAccessibilityClient(false) : null,
       }),
+      keepAwake,
       getUpdate: () => updater?.state() || null,
       listDisplays,
       setDisplay: async id => {
@@ -286,6 +323,7 @@ app.whenReady().then(async () => {
         }
         if ([0, 2, 5, 10, 15].includes(body.screensaver)) { settings.screensaver = body.screensaver; saveSettings(); }
         if ([0, 15, 30, 60, 120].includes(body.screenOff)) { settings.screenOff = body.screenOff; saveSettings(); }
+        if (typeof body.keepAwake === 'boolean') { settings.keepAwake = body.keepAwake; saveSettings(); keepAwake('pc'); }
         if (typeof body.autoUpdate === 'boolean') { settings.autoUpdate = body.autoUpdate; saveSettings(); }
         if (body.action === 'update-check' && updater) updater.check(true);
         if (body.action === 'update-install' && updater) return installUpdate();
@@ -309,6 +347,8 @@ app.whenReady().then(async () => {
     app.exit(1);
     return;
   }
+
+  if (app.isPackaged && !isStore) stopGuard = startGuard({ file: crashFile('restarts.json'), args: process.argv.slice(1).filter(a => a !== '--background').concat('--background') });
 
   updater = createUpdater({
     autoUpdater: electronUpdater, app, isStore,

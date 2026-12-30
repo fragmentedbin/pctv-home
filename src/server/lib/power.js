@@ -24,6 +24,12 @@ if (process.platform === 'win32') {
     PostMessageW = koffi.load('user32.dll').func('int __stdcall PostMessageW(intptr_t hWnd, uint32_t Msg, uintptr_t wParam, intptr_t lParam)');
   } catch (e) { console.error('[power]', e.message); }
 }
+// Counts as "someone is here", which also lights a screen that Windows switched off by itself.
+let SetThreadExecutionState = null;
+if (process.platform === 'win32') {
+  try { SetThreadExecutionState = require('koffi').load('kernel32.dll').func('uint32_t __stdcall SetThreadExecutionState(uint32_t flags)'); } catch {}
+}
+const ES_DISPLAY_REQUIRED = 2;
 const HWND_BROADCAST = 0xFFFF, WM_SYSCOMMAND = 0x112, SC_MONITORPOWER = 0xF170;
 
 module.exports = {
@@ -37,6 +43,7 @@ module.exports = {
   async displayOn() {
     if (process.platform === 'win32' && !process.env.PCTV_DRY_POWER) {
       if (PostMessageW) PostMessageW(HWND_BROADCAST, WM_SYSCOMMAND, SC_MONITORPOWER, -1);
+      SetThreadExecutionState?.(ES_DISPLAY_REQUIRED);
       return;
     }
     return run('caffeinate', ['-u', '-t', '2']);

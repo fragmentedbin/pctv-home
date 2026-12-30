@@ -749,6 +749,7 @@
       if (m.t === 'stats') renderStats(m);
       if (m.t === 'update') renderUpdate(m);
       if (m.t === 'nowplaying') renderNowPlaying(m.np);
+      if (m.t === 'address') { $('#qr').src = '/api/qr.svg?' + Date.now(); loadInfo(); if (saverOn) saverFrame(); }
       if (m.t === 'reload-ui') location.reload();
       if (m.t === 'incognito') { setIncognito(m.on); loadResume(); loadFeed(); }
       if (m.t === 'hold') { // long-press OK on the phone
@@ -807,6 +808,7 @@
     $('#saverDate').textContent = d.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' });
     const np = nowPlaying && nowPlaying.playing ? nowPlaying : null;
     $('#saverNp').textContent = np ? `${np.title}${np.artist ? ' · ' + np.artist : ''}` : '';
+    $('#saverQr').src = '/api/qr.svg?wide=1&' + Date.now(); // the address may have changed
     // hop to a new random spot so no pixel stays lit for long
     const box = $('#saverInner'), w = box.offsetWidth, h = box.offsetHeight;
     box.style.left = Math.round(Math.random() * Math.max(0, innerWidth - w - 80) + 40) + 'px';

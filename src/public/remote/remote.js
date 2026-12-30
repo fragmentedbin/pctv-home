@@ -10,6 +10,24 @@
   } catch {}
   if (!key) { $('#noKey').hidden = false; return; }
 
+  // ---------- finding the TV again ----------
+  // The TV has a name (pctv-123.local) and an address the router can change. Use the name when this
+  // phone understands it, and try the other one when the connection stays away.
+  let hosts = [], fails = 0;
+  try { hosts = JSON.parse(localStorage.getItem('tvhosts')) || []; } catch {}
+  const isApp = navigator.standalone || matchMedia('(display-mode: standalone)').matches; // leaving the page would show browser bars
+  async function moveTo(host, stay) {
+    try { await fetch(`http://${host}/health`, { mode: 'no-cors', cache: 'no-store', signal: AbortSignal.timeout(4000) }); } catch { return; }
+    location.replace(`http://${host}/remote?k=${encodeURIComponent(key)}${stay ? '&stay=1' : ''}`);
+  }
+  function onHosts(list) {
+    if (!list?.length) return;
+    const first = !hosts.length || hosts[0] !== list[0] || !onHosts.done; onHosts.done = true;
+    hosts = list; try { localStorage.setItem('tvhosts', JSON.stringify(list)); } catch {}
+    if (first && !isApp && !params.has('stay') && /^\d+(\.\d+){3}$/.test(location.hostname) && location.hostname !== '127.0.0.1') moveTo(list[0]);
+  }
+  function lookElsewhere() { if (++fails % 4 === 3) { const h = hosts.find(x => x !== location.host); if (h) moveTo(h, true); } }
+
   // ---------- websocket ----------
   let ws = null, retry = null, bootId = null;
   function setStatus(on, text) {
@@ -21,13 +39,14 @@
     clearTimeout(retry);
     if (ws && ws.readyState <= 1) return;
     ws = new WebSocket(`ws://${location.host}/ws?k=${encodeURIComponent(key)}`);
-    ws.onopen = () => setStatus(true, 'Connected');
+    ws.onopen = () => { fails = 0; setStatus(true, 'Connected'); };
     ws.binaryType = 'blob';
     ws.onmessage = e => {
       if (typeof e.data !== 'string') return onMirrorFrame(e.data);
       let m; try { m = JSON.parse(e.data); } catch { return; }
       if (m.t === 'hello' && !m.input) setStatus(true, 'Connected (dev)');
       if (m.t === 'hello' && m.version) $('#appVersion').textContent = 'v' + m.version;
+      if (m.t === 'hello') onHosts(m.hosts);
       if (m.t === 'focus') onTvFocus(m);
       if (m.t === 'hello') mirrorSync(true);
       if (m.t === 'mirror' && m.live === false) $('#mWait').hidden = false;
@@ -55,7 +74,7 @@
     };
     ws.onclose = e => {
       if (e.code === 4001) { setStatus(false, 'Bad key - rescan QR'); try { localStorage.removeItem('tvkey'); } catch {} return; }
-      setStatus(false, 'Reconnecting…');
+      setStatus(false, 'Reconnecting…'); lookElsewhere();
       retry = setTimeout(connect, 1500);
     };
     ws.onerror = () => ws.close();

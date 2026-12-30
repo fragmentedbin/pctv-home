@@ -18,6 +18,7 @@ const { noDpad } = require('./lib/dpad-sites');
 const { createSession } = require('./lib/session');
 const { createLock, lockKey } = require('./lib/lock');
 const { createFeed } = require('./lib/feed');
+const { createMdns } = require('./lib/mdns');
 const { createIptv, COUNTRIES, isCountry, publicHost, UA: IPTV_UA } = require('./lib/iptv');
 const { createEpg, countryGuide } = require('./lib/epg');
 const { createHealth } = require('./lib/iptv-health');
@@ -110,6 +111,7 @@ function createServer(opts) {
     savePrefs();
   }
   loadProfile();
+  config.host ||= `pctv-${100 + Math.floor(Math.random() * 900)}.local`; // this PC's name on the home network
   writeJSON('config.json', config);
 
   // ---------- parental lock ----------
@@ -147,6 +149,17 @@ function createServer(opts) {
     return cands[0]?.ip || '127.0.0.1';
   }
   const remoteUrl = () => `http://${lanIp()}:${PORT}/remote?k=${config.token}`;
+  // the phone's saved link keeps working when the router gives this PC another address
+  const mdns = opts.announce ? createMdns({ name: config.host }) : null;
+  const hosts = () => mdns ? [`${config.host}:${PORT}`, `${lanIp()}:${PORT}`] : [];
+  let knownIp = '';
+  function watchAddress() {
+    const ip = lanIp();
+    mdns?.setIp(ip);
+    if (knownIp && ip !== knownIp) { console.log('[net] new address', ip); broadcast({ t: 'address' }); }
+    knownIp = ip;
+  }
+  const addressTimer = setInterval(watchAddress, 15000);
   const isLocal = addr => ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(addr);
   const authed = req => isLocal(req.socket.remoteAddress) ||
     req.query.k === config.token || req.get('x-remote-key') === config.token;
@@ -275,7 +288,7 @@ function createServer(opts) {
   }));
   app.get('/api/supporter', localOnly, (req, res) => res.json(supporter ? supporter.status() : { enabled: false }));
   app.get('/api/qr.svg', localOnly, async (req, res) => {
-    const svg = await QRCode.toString(remoteUrl(), { type: 'svg', margin: 1, color: { dark: '#000000', light: '#ffffff' } });
+    const svg = await QRCode.toString(remoteUrl(), { type: 'svg', margin: req.query.wide ? 3 : 1, color: { dark: '#000000', light: '#ffffff' } });
     res.type('image/svg+xml').send(svg);
   });
 
@@ -283,6 +296,7 @@ function createServer(opts) {
   // screensaver timings (minutes, 0 = never) chosen in the settings panel
   app.get('/api/saver', localOnly, (req, res) => {
     const st = opts.app?.getState?.() || {};
+    if (displayIsOff) { displayIsOff = false; keepAwake(); } // Home asks this when someone is back
     res.json({ after: st.screensaver ?? 5, off: st.screenOff ?? 30 });
   });
   app.get('/api/app', localOnly, (req, res) => res.json(opts.app?.getState?.() || {}));
@@ -457,7 +471,7 @@ function createServer(opts) {
       ws.close(4001, 'bad key'); return;
     }
     ws.isRemote = !isLocal(req.socket.remoteAddress);
-    ws.send(JSON.stringify({ t: 'hello', input: input.status(), boot: BOOT_ID, name: pkg.productName, version: pkg.version, incognito: browser.isIncognito() }));
+    ws.send(JSON.stringify({ t: 'hello', input: input.status(), boot: BOOT_ID, name: pkg.productName, version: pkg.version, incognito: browser.isIncognito(), hosts: hosts() }));
     broadcastRemotes();
     ws.on('close', () => { broadcastRemotes(); setMirror(ws, false); });
     ws.send(JSON.stringify({ t: 'focus', ...browser.focusState() }));
@@ -475,7 +489,7 @@ function createServer(opts) {
     }
     ws.on('message', raw => {
       let m; try { m = JSON.parse(raw); } catch { return; }
-      if (displayIsOff && ['key', 'back', 'hold', 'home', 'move', 'click', 'wheel', 'text', 'bs', 'seek-back', 'seek-fwd', 'sys'].includes(m.t) || (m.t === 'mirror' && !['on', 'off'].includes(m.a))) wakeDisplay(); // any press on the phone turns the screen back on
+      if (['key', 'back', 'hold', 'home', 'move', 'click', 'wheel', 'text', 'bs', 'seek-back', 'seek-fwd', 'sys'].includes(m.t) || (m.t === 'mirror' && !['on', 'off'].includes(m.a))) onPress();
       switch (m.t) {
         case 'key':
           if (m.k === 'playpause') doPlayPause();
@@ -549,7 +563,25 @@ function createServer(opts) {
 
   // The PC's display was turned off by the screensaver; any remote input switches it back on.
   let displayIsOff = false;
-  function wakeDisplay() { displayIsOff = false; power.displayOn().catch(() => {}); }
+  function wakeDisplay() { displayIsOff = false; keepAwake(); power.displayOn().catch(() => {}); }
+  // Windows may have switched the screen off by itself, which we can't see: so also after a quiet minute
+  let lastPress = 0;
+  function onPress() {
+    const now = Date.now();
+    if (displayIsOff || now - lastPress > 60000) wakeDisplay();
+    lastPress = now;
+  }
+  // The PC must not fall asleep, or the phone can't reach it. On Home our own screensaver decides when
+  // the screen goes off, so Windows leaves it alone there; in other apps Windows' own timing applies.
+  function keepAwake() {
+    let home = false;
+    try { const u = new URL(browser.lastUrl()); home = u.origin + u.pathname === `http://localhost:${PORT}/`; } catch {}
+    opts.app?.keepAwake?.(home && !displayIsOff ? 'screen' : 'pc');
+  }
+  const awakeTimer = setInterval(keepAwake, 5000);
+  // the TV browser crashed and is back: carry on with what was playing (once, in case that caused it)
+  const onRecovered = ({ url, first }) => { let on = ''; try { on = new URL(url).hostname; } catch {} if (first && on && on !== 'localhost') autoResume(); };
+  browser.events.on('recovered', onRecovered);
 
   // ---------- mirror ----------
   // Each phone gets the newest picture when it has finished receiving the last one, so slow Wi-Fi
@@ -798,7 +830,7 @@ function createServer(opts) {
       case 'incognito-off': await browser.setIncognito(false); return 'Incognito off: your accounts are back';
       case 'incognito-toggle': return system(browser.isIncognito() ? 'incognito-off' : 'incognito-on');
       case 'exit-kiosk': await browser.closeBrowser(); return 'Kiosk closed';
-      case 'screen-off': displayIsOff = true; power.displayOff().catch(e => { displayIsOff = false; console.error('[power]', e.message); }); return 'Screen off';
+      case 'screen-off': displayIsOff = true; keepAwake(); power.displayOff().catch(e => { displayIsOff = false; console.error('[power]', e.message); }); return 'Screen off';
       case 'sleep': setTimeout(() => power.sleep().catch(e => console.error('[power]', e.message)), 800); return 'Going to sleep';
       case 'reboot': return delayedPower(power.reboot, 'Restarting PC');
       case 'shutdown': return delayedPower(power.shutdown, 'Shutting down');
@@ -848,6 +880,7 @@ function createServer(opts) {
           uiScale: opts.uiScale,
           windowPosition: opts.windowPosition,
         });
+        watchAddress(); keepAwake();
         setTimeout(() => input.park(), 4000);
         if (session.takeResume()) setTimeout(autoResume, 2000);
         resolve({ port: PORT, remoteUrl: remoteUrl(), homeUrl: `http://localhost:${PORT}/` });
@@ -856,7 +889,8 @@ function createServer(opts) {
   }
   function stop() {
     try { watcher?.close(); } catch {}
-    clearInterval(mediaTimer);
+    clearInterval(mediaTimer); clearInterval(awakeTimer); clearInterval(addressTimer); mdns?.stop();
+    browser.events.off('recovered', onRecovered);
     viewers.clear(); browser.setMirror(null);
     clearInterval(lockTimer);
     browser.events.off('url', enforceLock); browser.events.off('feed', onFeed);
