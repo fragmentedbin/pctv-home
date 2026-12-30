@@ -109,3 +109,17 @@ test('a playing audio element counts as media (Spotify), a paused one does not',
   assert.equal(mediaOn([], 'https://open.spotify.com/', [{ readyState: 4, paused: false, ended: false }]), true);
   assert.equal(mediaOn([], 'https://open.spotify.com/', [{ readyState: 4, paused: true, ended: false }]), false);
 });
+
+test('sleep timer: set, extend, change the action, cancel; and it survives a phone reconnect', async () => {
+  const open = () => new Promise(res => { const ws = new WebSocket(`ws://127.0.0.1:${PORT}/ws`); const q = []; ws.on('message', d => { const m = JSON.parse(d); if (m.t === 'timer') q.push(m); }); ws.on('open', () => res({ ws, q })); });
+  const wait = async f => { for (let i = 0; i < 100 && !f(); i++) await new Promise(r => setTimeout(r, 10)); return f(); };
+  const a = await open(), last = c => c.q[c.q.length - 1];
+  assert.ok(await wait(() => a.q.length)); assert.equal(last(a).left, 0);
+  const tell = async (m, n = a.q.length) => { a.ws.send(JSON.stringify({ t: 'timer', ...m })); await wait(() => a.q.length > n); return last(a); };
+  let s = await tell({ min: 30, action: 'pc' }); assert.ok(Math.abs(s.left - 30 * 60000) < 2000); assert.equal(s.action, 'pc');
+  s = await tell({ add: 15 }); assert.ok(Math.abs(s.left - 45 * 60000) < 2000); assert.equal(s.action, 'pc');
+  s = await tell({ min: 9999, action: 'evil' }); assert.ok(s.left <= 12 * 3600000); assert.equal(s.action, 'screen');
+  const b = await open(); assert.ok(await wait(() => b.q.length)); assert.ok(b.q[0].left > 0);
+  s = await tell({ min: 0 }); assert.equal(s.left, 0);
+  a.ws.close(); b.ws.close();
+});

@@ -27,6 +27,8 @@
       if (m.t === 'hello' && !m.input) setStatus(true, 'Connected (dev)');
       if (m.t === 'hello' && m.version) $('#appVersion').textContent = 'v' + m.version;
       if (m.t === 'focus') onTvFocus(m);
+      if (m.t === 'timer') onTimer(m);
+      if (m.t === 'iptv' && !$('#tvSheet').hidden) refreshTv();
       if (m.t === 'media') $('#mediaBar').hidden = !m.on;
       if (m.t === 'update') onUpdate(m);
       if (m.t === 'padmode') onPadMode(m.touch);
@@ -427,6 +429,116 @@
     method, headers: { 'Content-Type': 'application/json', 'X-Remote-Key': key }, body: body ? JSON.stringify(body) : undefined,
   });
   async function openApp(t) { closeSheets(); await api('/api/open', { id: t.id }); }
+
+  // ---------- Live TV: pick a channel on the phone, watch it on the TV ----------
+  const TV = { channels: [], favs: [], recents: [], dead: new Set(), guide: {}, country: '', custom: false, chip: 'all', loading: 0 };
+  const tvGet = path => fetch(path, { headers: { 'X-Remote-Key': key } }).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); });
+  const norm = t => String(t || '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '');
+  const catOf = c => { const x = String(c.group || '').split(';')[0].trim(); return !x || /^undefined$/i.test(x) ? 'Other' : x; };
+  const nowOn = url => { const t = Date.now(); return (TV.guide[url] || []).find(p => p.s <= t && p.e > t); };
+  const tvState = d => { TV.favs = d.favs || []; TV.recents = d.recents || []; TV.dead = new Set(d.dead || []); };
+  async function loadTv(country) {
+    const id = ++TV.loading;
+    $('#tvMsg').textContent = 'Loading channels…';
+    try {
+      const d = await tvGet('/api/iptv/channels' + (country ? '?country=' + country : ''));
+      if (id !== TV.loading) return;
+      const other = d.country !== TV.country;
+      Object.assign(TV, { channels: d.channels || [], country: d.country, custom: !!d.custom }); tvState(d);
+      if (other) { TV.guide = {}; TV.chip = TV.favs.length && !country ? 'fav' : 'all'; }
+      $('#tvMsg').textContent = TV.channels.length ? '' : 'No channels here' + (d.error ? ' (' + d.error + ')' : '');
+      $('#tvCountry').hidden = TV.custom; $('#tvCountry').value = TV.country;
+      drawTv(true); loadTvGuide(id);
+    } catch { if (id === TV.loading) $('#tvMsg').textContent = 'Could not load the channels'; }
+  }
+  async function loadTvGuide(id) {
+    try {
+      const g = await tvGet('/api/iptv/guide?country=' + TV.country);
+      if (id !== TV.loading) return;
+      TV.guide = g.guide || {}; drawTv();
+    } catch {}
+  }
+  async function refreshTv() {
+    const id = TV.loading;
+    try { const d = await tvGet('/api/iptv/state?country=' + TV.country); if (id === TV.loading) { tvState(d); drawTv(); loadTvGuide(id); } } catch {}
+  }
+  function drawTv(top) {
+    const live = TV.channels.filter(c => !TV.dead.has(c.url));
+    const cats = [...new Set(live.map(catOf))].sort((a, b) => a === 'Other' ? 1 : b === 'Other' ? -1 : a.localeCompare(b));
+    const chips = [...(TV.favs.length ? [['fav', '★ Favourites']] : []), ...(TV.recents.length ? [['recent', 'Recent']] : []), ['all', 'All'], ...cats.map(c => ['c:' + c, c])];
+    if (!chips.some(c => c[0] === TV.chip)) TV.chip = 'all';
+    $('#tvChips').replaceChildren(...chips.map(([id, label]) => {
+      const b = document.createElement('button'); b.textContent = label; b.className = id === TV.chip ? 'on' : '';
+      b.addEventListener('click', () => { TV.chip = id; $('#tvSearch').value = ''; drawTv(true); });
+      return b;
+    }));
+    const words = norm($('#tvSearch').value).split(/\s+/).filter(Boolean);
+    const list = words.length ? live.filter(c => { const p = nowOn(c.url), hay = norm(c.name + ' ' + catOf(c) + ' ' + (p ? p.t : '')); return words.every(w => hay.includes(w)); })
+      : TV.chip === 'fav' ? TV.favs : TV.chip === 'recent' ? TV.recents : TV.chip === 'all' ? live : live.filter(c => 'c:' + catOf(c) === TV.chip);
+    $('#tvList').replaceChildren(...list.slice(0, 400).map(c => {
+      const row = document.createElement('div'); row.className = 'tv-row' + (TV.dead.has(c.url) ? ' dead' : '');
+      const play = document.createElement('button'); play.className = 'tv-play';
+      const mono = () => { const m = document.createElement('i'); m.className = 'mono'; m.textContent = (c.name.match(/[\p{L}\p{N}]/u) || ['?'])[0].toUpperCase(); return m; };
+      let pic = mono();
+      if (c.logo) { pic = new Image(); pic.alt = ''; pic.loading = 'lazy'; pic.referrerPolicy = 'no-referrer'; pic.onerror = () => pic.replaceWith(mono()); pic.src = c.logo; }
+      const p = nowOn(c.url), txt = document.createElement('span'), b = document.createElement('b'), s = document.createElement('small');
+      b.textContent = c.name; s.textContent = p ? p.t : TV.dead.has(c.url) ? 'Not working lately' : catOf(c); s.className = p ? 'now' : '';
+      txt.append(b, s); play.append(pic, txt);
+      play.addEventListener('click', () => playTv(c));
+      const on = TV.favs.some(f => f.url === c.url), star = document.createElement('button');
+      star.className = 'tv-star' + (on ? ' on' : ''); star.textContent = on ? '★' : '☆'; star.setAttribute('aria-label', (on ? 'Remove from' : 'Add to') + ' favourites');
+      star.addEventListener('click', async () => {
+        navigator.vibrate?.(8);
+        const r = await api('/api/iptv/fav', { url: c.url, on: !on, country: c.country || TV.country }).catch(() => null);
+        if (r && r.ok) { TV.favs = (await r.json()).favs; drawTv(); } else $('#tvMsg').textContent = 'Could not save the favourite';
+      });
+      row.append(play, star); return row;
+    }));
+    if (words.length || TV.channels.length) $('#tvMsg').textContent = list.length ? '' : 'Nothing found';
+    if (top) $('#tvList').scrollTop = 0;
+  }
+  async function playTv(c) {
+    $('#tvMsg').textContent = 'Opening ' + c.name + '…';
+    const r = await api('/api/iptv/play', { url: c.url, country: c.country || TV.country }).catch(() => null);
+    if (r && r.ok) return closeSheets();
+    $('#tvMsg').textContent = (r && (await r.json().catch(() => ({}))).error) || 'The TV did not answer';
+  }
+  $('#tvBtn').addEventListener('click', async () => {
+    document.querySelectorAll('.sheet').forEach(s => (s.hidden = true));
+    $('#tvSearch').value = ''; $('#tvSheet').hidden = false;
+    loadTv(TV.country);
+    if (!$('#tvCountry').options.length) {
+      try { $('#tvCountry').replaceChildren(...(await tvGet('/api/iptv/countries')).map(c => new Option(c.name, c.code))); $('#tvCountry').value = TV.country; } catch {}
+    }
+  });
+  $('#tvCountry').addEventListener('change', e => { $('#tvSearch').value = ''; loadTv(e.target.value); });
+  $('#tvSearch').addEventListener('input', () => { clearTimeout(TV.t); TV.t = setTimeout(() => drawTv(true), 150); });
+  $('#tvSearch').addEventListener('keydown', e => { if (e.key === 'Enter') e.target.blur(); });
+
+  // ---------- sleep timer (runs on the PC) ----------
+  let timerEnd = 0, timerAct = 'screen', timerSet = false;
+  function onTimer(m) {
+    timerEnd = m.left ? Date.now() + m.left : 0;     // time left, so the phone's clock doesn't have to match the PC's
+    if (m.left || !timerSet) timerAct = m.action; timerSet = true;
+    drawTimer();
+  }
+  function drawTimer() {
+    const left = Math.max(0, timerEnd - Date.now()), min = Math.ceil(left / 60000);
+    const text = min >= 60 ? `${Math.floor(min / 60)} h ${min % 60} min` : `${min} min`;
+    $('#timerPill').hidden = !left; $('#timerPill').classList.toggle('soon', left > 0 && min <= 2);
+    $('#timerPillText').textContent = left ? `${timerAct === 'pc' ? 'PC sleeps' : 'Screen off'} in ${text}` : '';
+    $('#timerLabel').textContent = left ? `Sleep timer · ${text} left` : 'Sleep timer';
+    document.querySelectorAll('#timerMins button').forEach(b => b.classList.toggle('on', !left && b.dataset.min === '0'));
+    document.querySelectorAll('#timerActs button').forEach(b => b.classList.toggle('on', b.dataset.act === timerAct));
+  }
+  setInterval(drawTimer, 5000);
+  document.querySelectorAll('#timerMins button').forEach(b => b.addEventListener('click', () => send({ t: 'timer', min: +b.dataset.min, action: timerAct })));
+  document.querySelectorAll('#timerActs button').forEach(b => b.addEventListener('click', () => {
+    timerAct = b.dataset.act;
+    if (timerEnd > Date.now()) send({ t: 'timer', min: (timerEnd - Date.now()) / 60000, action: timerAct });
+    drawTimer();
+  }));
+  $('#timerPill').addEventListener('click', e => { if (e.target.id === 'timerAdd') send({ t: 'timer', add: 15 }); else $('#sysBtn').click(); });
 
   // ---------- app options (long-press) ----------
   let optTile = null, removeArmed = false;

@@ -808,6 +808,11 @@ module.exports = {
     } catch { return false; }
   },
 
+  /** Pause whatever is playing (never starts anything), on screen or in the background. */
+  async pauseMedia() {
+    try { await evalMedia(`document.querySelectorAll('video,audio').forEach(m => { try { m.pause(); } catch (e) {} })`); } catch {}
+  },
+
   /** The app page being used (shown or parked) for "continue where you left off"; null on the home screen. */
   async snapshot() {
     try {

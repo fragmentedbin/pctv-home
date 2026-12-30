@@ -392,6 +392,7 @@ function createServer(opts) {
     ws.send(JSON.stringify({ t: 'nowplaying', np: JSON.parse(npJson) }));
     ws.send(JSON.stringify({ t: 'padmode', touch: touchOnly }));
     { const u = opts.app?.getUpdate?.(); if (u) ws.send(JSON.stringify({ t: 'update', ...u })); }
+    ws.send(JSON.stringify(timerState()));
     if (stats.get()) ws.send(JSON.stringify({ t: 'stats', ...stats.get() }));
     if (supporter?.enabled) {
       // phones may get the support prompt (never the TV); at most every few days
@@ -431,6 +432,10 @@ function createServer(opts) {
           break;
         }
         case 'bs': for (let i = 0; i < Math.min(Number(m.n) || 0, 200); i++) input.key('backspace'); break;
+        case 'timer': // sleep timer: minutes from now (0 = off), or add minutes to the running one
+          if (m.add && sleepTimer) setSleepTimer((sleepTimer.endsAt - Date.now()) / 60000 + Number(m.add), sleepTimer.action);
+          else if (!m.add) setSleepTimer(Number(m.min), m.action);
+          break;
         case 'ping': ws.send('{"t":"pong"}'); break;
         case 'supporter:status':
           if (supporter) ws.send(JSON.stringify({ t: 'supporter', ...supporter.status(), prompt: false }));
@@ -549,6 +554,27 @@ function createServer(opts) {
     redeemTimes.push(now); return true;
   }
 
+  // ---------- sleep timer ----------
+  // Runs on the PC, so it works with the phone locked. At the end playback pauses, and then the screen
+  // turns off ('screen') or the PC goes to sleep ('pc').
+  let sleepTimer = null;                      // { endsAt, action, t }
+  const timerState = () => ({ t: 'timer', left: sleepTimer ? Math.max(0, sleepTimer.endsAt - Date.now()) : 0, action: sleepTimer?.action || 'screen' });
+  function setSleepTimer(min, action) {
+    clearTimeout(sleepTimer?.t); sleepTimer = null;
+    if (Number.isFinite(min) && min > 0) {
+      const ms = Math.min(min, 12 * 60) * 60000;
+      sleepTimer = { endsAt: Date.now() + ms, action: action === 'pc' ? 'pc' : 'screen', t: setTimeout(sleepNow, ms) };
+    }
+    broadcast(timerState());
+  }
+  async function sleepNow() {
+    const { action } = sleepTimer; sleepTimer = null;
+    console.log('[timer] sleep timer ended:', action);
+    broadcast(timerState());
+    await browser.pauseMedia();
+    await system(action === 'pc' ? 'sleep' : 'screen-off').catch(e => console.error('[timer]', e.message));
+  }
+
   // ---------- system actions ----------
   let powerTimer = null;
   function restartApp(reason) {
@@ -642,6 +668,7 @@ function createServer(opts) {
   function stop() {
     try { watcher?.close(); } catch {}
     clearInterval(mediaTimer);
+    clearTimeout(sleepTimer?.t);
     clearInterval(nowTimer);
     clearInterval(sessionTimer);
     input.stop(); stats.stop(); health.stop();

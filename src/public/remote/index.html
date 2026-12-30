@@ -23,6 +23,9 @@
       <button class="icon" id="sysBtn" aria-label="System">
         <svg viewBox="0 0 24 24"><path d="M12 3v8"/><path d="M6.3 6.8a8 8 0 1011.4 0"/></svg>
       </button>
+      <button class="icon" id="tvBtn" aria-label="Live TV channels">
+        <svg viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="12" rx="2.5"/><path d="M8 3l4 4 4-4"/><path d="M10.5 10.5v5l4-2.5z" fill="currentColor"/></svg>
+      </button>
       <button class="icon" id="appsBtn" aria-label="Apps">
         <svg viewBox="0 0 24 24"><rect x="4" y="4" width="6" height="6" rx="1.5"/><rect x="14" y="4" width="6" height="6" rx="1.5"/><rect x="4" y="14" width="6" height="6" rx="1.5"/><rect x="14" y="14" width="6" height="6" rx="1.5"/></svg>
       </button>
@@ -35,6 +38,7 @@
     </div>
   </header>
 
+  <button class="timer-pill" id="timerPill" hidden><span id="timerPillText"></span><b id="timerAdd">+15 min</b></button>
   <div class="pcstat" id="pcstat">
     <span class="ps" id="psNet"></span>
     <span class="ps" id="psBat"></span>
@@ -111,6 +115,13 @@
       <button class="sys upd-row" id="updRow" hidden><b id="updTitle"></b><small id="updSub"></small></button>
       <button class="sys sup-row" id="supRow" hidden><b id="supRowTitle"></b><small id="supRowSub"></small></button>
       <button class="sys incog" id="incogSys" data-sys="incognito-toggle"><b id="incogSysTitle">Incognito mode</b><small id="incogSysSub">Private session on the TV. No logins or history are kept</small></button>
+      <div class="sys-screens" id="sysTimer">
+        <small id="timerLabel">Sleep timer</small>
+        <div class="sys-screen-list" id="timerMins">
+          <button data-min="0">Off</button><button data-min="15">15 min</button><button data-min="30">30 min</button><button data-min="60">1 h</button><button data-min="90">1½ h</button><button data-min="120">2 h</button>
+        </div>
+        <div class="sys-screen-list" id="timerActs"><button data-act="screen">then screen off</button><button data-act="pc">then PC sleeps</button></div>
+      </div>
       <div class="sys-screens" id="sysScreens" hidden>
         <small>Show TV Home on</small>
         <div class="sys-screen-list" id="sysScreenList"></div>
@@ -122,6 +133,18 @@
       </div>
       <p id="sysMsg" class="msg"></p>
       <button class="sys cancel" id="sysCancel" data-sys="cancel-power" hidden><b>Cancel restart / shutdown</b></button>
+      <button class="link" data-close>Close</button>
+    </div>
+  </div>
+
+  <!-- live TV sheet -->
+  <div class="sheet" id="tvSheet" hidden>
+    <div class="sheet-card tv">
+      <div class="tv-head"><h3>Live TV</h3><select id="tvCountry" aria-label="Country"></select></div>
+      <input id="tvSearch" type="search" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search" placeholder="Search channels or programmes">
+      <div class="tv-chips" id="tvChips"></div>
+      <div class="tv-list" id="tvList"></div>
+      <p id="tvMsg" class="msg"></p>
       <button class="link" data-close>Close</button>
     </div>
   </div>
