@@ -349,7 +349,37 @@ html.saving *, html.saving *::before, html.saving *::after { animation: none !im
 
 /* chips never wrap, and the remote chip keeps one width whatever it says, so the top bar doesn't shift */
 .chip, .chip > * { white-space: nowrap; }
-#remoteChip { min-width: 12.8em; justify-content: center; }
+
+/* ---------- top bar ----------
+   One line whatever is showing: what you act on has text, the rest is an icon that says its name
+   below when you move onto it, and the status is plain and small. */
+.top { gap: 2rem; }
+.brand, .clock-wrap, .status, .icon-btn { flex: none; }
+.brand > span, .clock-wrap { white-space: nowrap; }
+.top-right { gap: .6rem; min-width: 0; }
+#resumeBtn, #updateBtn { min-width: 0; }
+#resumeBtn svg, #updateBtn svg { flex: none; }
+.top:has(#updateBtn:not([hidden])) .at { display: none; } /* both showing: keep the words, drop the time */
+#resumeText, .top-right:not(.tight) #updateText { overflow: hidden; text-overflow: ellipsis; }
+.tight #updateBtn { position: relative; flex: none; width: 38px; padding: 0; justify-content: center; }
+#resumeBtn { color: var(--text); background: rgba(255,255,255,.13); }
+.icon-btn { position: relative; width: 38px; padding: 0; justify-content: center; }
+.icon-btn > span, .tight #updateText { position: absolute; top: calc(100% + 11px); left: 50%; transform: translateX(-50%); padding: .35em .8em; border-radius: 8px;
+  background: rgba(20,22,28,.96); color: var(--text); font-size: .85rem; font-weight: 500; opacity: 0; pointer-events: none; transition: opacity .15s; }
+.icon-btn.focused > span, .icon-btn:hover > span, .tight #updateBtn.focused > span, .tight #updateBtn:hover > span { opacity: 1; }
+.icon-btn.focused, .tight #updateBtn.focused { z-index: 2; }
+/* incognito is on: say so all the time */
+#incogBtn[data-state="on"] { width: auto; padding: 0 14px 0 11px; }
+#incogBtn[data-state="on"] > span { position: static; transform: none; padding: 0; background: none; font-size: inherit; opacity: 1; }
+.status { display: flex; align-items: center; gap: 1rem; margin-left: .8rem; }
+.status .chip { height: 38px; padding: 0; gap: .4rem; background: none; border-color: transparent; }
+.status .icon-btn { width: 30px; }
+.status #remoteChip[data-state="off"] { opacity: .55; }
+.status .ping { min-width: 3.4em; } /* the number changes all the time: nothing may move with it */
+.top-right .clock-wrap { margin-left: .9rem; }
+.date { font-size: clamp(.95rem, 1.05vw, 1.5rem); }
+@media (max-width: 1150px) { .brand > span, .at, #whoText { display: none; } }
+@media (max-width: 1000px) { .top { gap: 1rem; } #netChip, #batChip { display: none; } }
 
 /* profiles, PIN lock */
 .who-dot { width: 1.05em; height: 1.05em; border-radius: 50%; background: #14b8a6; flex: none; }

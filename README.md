@@ -38,7 +38,7 @@ A laptop or mini-PC plugged into a TV is a great media player, until you have to
 - **Sleep timer**: pause and turn the screen off, or put the PC to sleep, after 15 minutes to 2 hours
 - **Profiles**: everyone gets their own apps, sign-ins, Live TV favourites and history
 - **Parental PIN**: lock apps in a profile, or ask for the PIN before a profile opens
-- **PC status on both screens**: battery, Wi-Fi name, signal, and ping
+- **PC status on both screens**: battery, Wi-Fi signal and ping, and the Wi-Fi name on the phone
 - **Incognito mode** for guests: one press restarts the TV browser with an empty profile (no logins, history or cookies). Turning it off brings your accounts back and deletes everything from the session
 - **Power controls**: reload the page, restart, sleep, restart or shut down the PC from your phone
 - **Runs quietly in the tray or menu bar**, starts with your computer, and works without an internet account

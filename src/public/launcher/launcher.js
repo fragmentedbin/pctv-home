@@ -25,7 +25,7 @@
     if (saverOn) return;
     const d = new Date();
     $('#clock').textContent = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-    $('#date').textContent = d.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' });
+    $('#date').textContent = d.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' });
   }
   tick(); setInterval(tick, 10000);
 
@@ -611,8 +611,9 @@
     if (n.type === 'none') nc.innerHTML = `${wifiIcon(0)}<b>Offline</b>`;
     else {
       const name = n.type === 'wifi' ? (n.ssid || 'Wi-Fi') : 'Ethernet';
-      nc.innerHTML = `${n.type === 'wifi' ? wifiIcon(n.signal) : '<svg viewBox="0 0 24 24"><rect x="4" y="9" width="16" height="10" rx="2"/><path d="M8 9V5h8v4M9 13v2M12 13v2M15 13v2"/></svg>'}<b>${name.replace(/[<>&]/g, '')}</b><span class="ping ${pingClass(ping)}">${ping == null ? '—' : ping + ' ms'}</span>`;
+      nc.innerHTML = `${n.type === 'wifi' ? wifiIcon(n.signal) : '<svg viewBox="0 0 24 24"><rect x="4" y="9" width="16" height="10" rx="2"/><path d="M8 9V5h8v4M9 13v2M12 13v2M15 13v2"/></svg>'}<span class="ping ${pingClass(ping)}">${ping == null ? '—' : ping + ' ms'}</span>`;
     }
+    nc.setAttribute('role', 'img'); nc.setAttribute('aria-label', n.type === 'none' ? 'Offline' : `${n.type === 'wifi' ? n.ssid || 'Wi-Fi' : 'Ethernet'}${ping == null ? ', no internet' : ''}`);
     const bc = $('#batChip');
     bc.hidden = !b.present;
     if (b.present) {
@@ -656,7 +657,7 @@
     if (!show) return;
     b.dataset.state = st;
     b.disabled = st === 'downloading';
-    $('#updateText').textContent = st === 'ready' ? `Restart to update · v${u.version}`
+    $('#updateText').textContent = st === 'ready' ? `Update to v${u.version}`
       : st === 'available' ? (u.canInstall ? `Update to v${u.version}` : `v${u.version} available`)
       : st === 'downloading' ? `Updating… ${u.percent}%` : 'Update failed · retry';
   }
@@ -766,6 +767,11 @@
     ws.onclose = () => setTimeout(connectWs, 2000);
   }
 
+  // Continue and Update both showing on a normal screen: Update shrinks to an icon
+  function fitBar() { $('.top-right').classList.toggle('tight', innerWidth < 1500 && !$('#resumeBtn').hidden && !$('#updateBtn').hidden); }
+  new MutationObserver(fitBar).observe($('.top-right'), { subtree: true, attributes: true, attributeFilter: ['hidden'] });
+  addEventListener('resize', fitBar);
+
   // ---------- continue where you left off ----------
   async function loadResume() {
     const b = $('#resumeBtn');
@@ -773,7 +779,8 @@
       const s = await (await fetch('/api/session')).json();
       if (!s.url || (nowPlaying && nowPlaying.app === s.app)) { b.hidden = true; return; } // already running in the background
       const m = Math.floor((s.pos || 0) / 60), sec = String((s.pos || 0) % 60).padStart(2, '0');
-      $('#resumeText').textContent = `Continue ${s.app}` + (s.pos > 15 ? ` · ${m}:${sec}` : '');
+      $('#resumeText').textContent = `Continue ${s.app}`;
+      if (s.pos > 15) { const i = document.createElement('span'); i.className = 'at'; i.textContent = ` · ${m}:${sec}`; $('#resumeText').append(i); }
       b.title = '';
       b.hidden = false;
     } catch { b.hidden = true; }
