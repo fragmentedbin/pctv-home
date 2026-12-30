@@ -176,7 +176,7 @@ npm run dist:store   # Microsoft Store package
 npm run dist:mac     # macOS .dmg (ad-hoc signed)
 ```
 
-The project layout, publishing steps and the Microsoft Store guide are in [docs/PUBLISHING.md](docs/PUBLISHING.md). Contributions are welcome; please read [CONTRIBUTING.md](CONTRIBUTING.md).
+The project layout, publishing steps and the Microsoft Store guide are in [docs/PUBLISHING.md](docs/PUBLISHING.md). Contributions are welcome; please read [CONTRIBUTING.md](CONTRIBUTING.md). What works for accessibility, and what does not yet, is in [ACCESSIBILITY.md](ACCESSIBILITY.md).
 
 ## Credits
 
