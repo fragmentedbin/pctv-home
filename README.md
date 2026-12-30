@@ -33,6 +33,7 @@ A laptop or mini-PC plugged into a TV is a great media player, until you have to
 - **Hold OK for app options**: open, move (← → to reorder) or remove an app. On the phone, hold an app in the ▦ list
 - **Live TV**: free channels by country, with favourites, recent channels and a programme guide where one is published. Channels that don't work are moved out of the way automatically
 - **Channel list on the phone**: search channels or programmes, tap to watch on the TV
+- **Mirror**: see the TV's page live on your phone and tap it directly. Made for sites like Netflix that are designed for a mouse. Zoom with two fingers, or use it full screen. Copy-protected video can be black on the phone
 - **Sleep timer**: pause and turn the screen off, or put the PC to sleep, after 15 minutes to 2 hours
 - **Profiles**: everyone gets their own apps, sign-ins, Live TV favourites and history
 - **Parental PIN**: lock apps in a profile, or ask for the PIN before a profile opens

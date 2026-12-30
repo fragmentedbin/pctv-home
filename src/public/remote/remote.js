@@ -22,11 +22,15 @@
     if (ws && ws.readyState <= 1) return;
     ws = new WebSocket(`ws://${location.host}/ws?k=${encodeURIComponent(key)}`);
     ws.onopen = () => setStatus(true, 'Connected');
+    ws.binaryType = 'blob';
     ws.onmessage = e => {
+      if (typeof e.data !== 'string') return onMirrorFrame(e.data);
       let m; try { m = JSON.parse(e.data); } catch { return; }
       if (m.t === 'hello' && !m.input) setStatus(true, 'Connected (dev)');
       if (m.t === 'hello' && m.version) $('#appVersion').textContent = 'v' + m.version;
       if (m.t === 'focus') onTvFocus(m);
+      if (m.t === 'hello') mirrorSync(true);
+      if (m.t === 'mirror' && m.live === false) $('#mWait').hidden = false;
       if (m.t === 'timer') onTimer(m);
       if (m.t === 'profiles') onProfiles(m);
       if (m.t === 'locked') notice(`${m.name} is locked. Open it from the apps list with the PIN`);
@@ -159,9 +163,110 @@
     knob.addEventListener('contextmenu', e => e.preventDefault());
   })();
 
+  // ---------- mirror: the TV's page on the phone ----------
+  const mBox = $('#mBox'), mImg = $('#mImg');
+  let mOn = false, mUrl = '', mAr = 16 / 9, mZ = 1, mX = 0, mY = 0;   // zoom and pan of the picture, in box pixels
+  // ask for pictures only while they can be seen
+  function mirrorSync(fresh) {
+    const want = !$('#mirrorView').hidden && !document.hidden;
+    if (want === mOn && !fresh) return;
+    if (want || mOn) send({ t: 'mirror', a: want ? 'on' : 'off' });
+    if (want && !mOn) $('#mWait').hidden = false;
+    mOn = want;
+  }
+  document.addEventListener('visibilitychange', () => mirrorSync());
+  function onMirrorFrame(blob) {
+    const url = URL.createObjectURL(blob), next = new Image();
+    next.onload = () => { // decoded first, so the picture never flashes
+      mImg.src = url; if (mUrl) URL.revokeObjectURL(mUrl); mUrl = url;
+      $('#mWait').hidden = true;
+      const ar = next.naturalWidth / next.naturalHeight;
+      if (Math.abs(ar - mAr) > 0.01) { mAr = ar; mirrorLayout(); }
+    };
+    next.onerror = () => URL.revokeObjectURL(url);
+    next.src = url;
+  }
+  const mFullOn = () => $('#mirrorView').classList.contains('full');
+  const mTurned = () => mFullOn() && innerHeight > innerWidth;   // full screen on an upright phone: drawn sideways
+  function mirrorLayout() {
+    const full = mFullOn(), turn = mTurned(), W = turn ? innerHeight : innerWidth, H = turn ? innerWidth : innerHeight;
+    const t = $('#mTurn'); t.classList.toggle('turn', turn);
+    t.style.width = full ? W + 'px' : ''; t.style.height = full ? H + 'px' : '';
+    const room = full ? W - 64 : $('#mirrorView').clientWidth, high = full ? H : $('#mirrorView').clientHeight * 0.7;
+    const w = Math.min(room, high * mAr);
+    mBox.style.width = w + 'px'; mBox.style.height = w / mAr + 'px';
+    mZoom(1, 0, 0);
+  }
+  function mirrorFull(on) {
+    if (on === mFullOn()) return;
+    $('#mirrorView').classList.toggle('full', on); mirrorLayout();
+  }
+  function mZoom(z, x, y) {
+    const w = mBox.clientWidth, h = mBox.clientHeight;
+    mZ = Math.max(1, Math.min(4, z)); mX = Math.min(0, Math.max(w - w * mZ, x)); mY = Math.min(0, Math.max(h - h * mZ, y));
+    mImg.style.transform = `translate(${mX}px,${mY}px) scale(${mZ})`;
+  }
+  // a finger's place inside the box, also when the picture is turned
+  function mPoint(t) {
+    if (mTurned()) return { x: t.clientY - mBox.offsetLeft, y: innerWidth - t.clientX - mBox.offsetTop };
+    const r = mBox.getBoundingClientRect(); return { x: t.clientX - r.left, y: t.clientY - r.top };
+  }
+  const mPage = p => ({ x: Math.max(0, Math.min(1, (p.x - mX) / mZ / mBox.clientWidth)), y: Math.max(0, Math.min(1, (p.y - mY) / mZ / mBox.clientHeight)) });
+  (() => {
+    let g = null, holdT = null, acc = 0, scrollT = null;
+    const say = (a, p, d) => send({ t: 'mirror', a, ...mPage(p), ...(d !== undefined && { d }) });
+    const ring = (p, hold) => {
+      const r = $('#mTap'); r.style.left = p.x + 'px'; r.style.top = p.y + 'px';
+      r.className = 'm-tap'; void r.offsetWidth; r.className = 'm-tap ' + (hold ? 'hold' : 'go');
+    };
+    const flushScroll = () => { scrollT = null; if (acc && g) { say('scroll', g.start, acc); acc = 0; } };
+    const pair = e => { const a = mPoint(e.touches[0]), b = mPoint(e.touches[1]); return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, d: Math.max(20, Math.hypot(a.x - b.x, a.y - b.y)) }; };
+    mBox.addEventListener('touchstart', e => {
+      e.preventDefault(); clearTimeout(holdT);
+      if (e.touches.length === 2) { g = { kind: 'pinch', last: pair(e) }; return; }
+      if (e.touches.length > 2 || g) return;
+      const p = mPoint(e.touches[0]); g = { kind: '', start: p, last: p };
+      holdT = setTimeout(() => { if (g && !g.kind) { g.kind = 'hold'; navigator.vibrate?.(20); ring(p, true); say('hover', p); } }, 450);
+    }, { passive: false });
+    mBox.addEventListener('touchmove', e => {
+      e.preventDefault(); if (!g) return;
+      if (g.kind === 'pinch') {
+        if (e.touches.length < 2) return;
+        const n = pair(e), l = g.last, z = Math.max(1, Math.min(4, mZ * n.d / l.d)), k = z / mZ;
+        mZoom(z, n.x - (l.x - mX) * k, n.y - (l.y - mY) * k); g.last = n; return;
+      }
+      const p = mPoint(e.touches[0]), dx = p.x - g.start.x, dy = p.y - g.start.y;
+      if (!g.kind && Math.hypot(dx, dy) > 9) { g.kind = Math.abs(dx) > Math.abs(dy) * 1.3 ? 'swipe' : 'scroll'; clearTimeout(holdT); }
+      if (g.kind === 'scroll') { // the page follows the finger, a little faster
+        acc += -(p.y - g.last.y) / mZ / mBox.clientHeight * 1.6;
+        if (!scrollT) scrollT = setTimeout(flushScroll, 50);
+      }
+      g.last = p;
+    }, { passive: false });
+    mBox.addEventListener('touchend', e => {
+      e.preventDefault(); clearTimeout(holdT);
+      if (!g || e.touches.length) return;
+      if (!g.kind) { navigator.vibrate?.(8); ring(g.start); say('tap', g.start); }
+      else if (g.kind === 'swipe' && Math.abs(g.last.x - g.start.x) > 30) say('swipe', g.start, g.last.x < g.start.x ? 1 : -1);
+      else if (g.kind === 'scroll') { clearTimeout(scrollT); flushScroll(); }
+      g = null;
+    }, { passive: false });
+    mBox.addEventListener('touchcancel', () => { clearTimeout(holdT); clearTimeout(scrollT); scrollT = null; acc = 0; g = null; });
+  })();
+  $('#mFull').addEventListener('click', () => mirrorFull(true));
+  $('#mExit').addEventListener('click', () => mirrorFull(false));
+  addEventListener('resize', () => { if (!$('#mirrorView').hidden) mirrorLayout(); });
+
   // ---------- D-pad / touchpad toggle ----------
   let forcedPad = false, modeBefore = null;
+  let mode = 'dpad', touchMode = 'pad';   // touchMode: what to use on sites the D-pad can't control
+  try { if (localStorage.getItem('touchmode') === 'mirror') touchMode = 'mirror'; } catch {}
   function setMode(m, persist = true) {
+    mode = m;
+    $('#mirrorView').hidden = m !== 'mirror';
+    $('#segMirror').classList.toggle('on', m === 'mirror');
+    if (m !== 'mirror') mirrorFull(false);
+    mirrorSync(); if (m === 'mirror') mirrorLayout();
     $('#dpadView').hidden = m !== 'dpad';
     $('#padView').hidden = m !== 'pad';
     $('#segDpad').classList.toggle('on', m === 'dpad');
@@ -172,19 +277,22 @@
     if (forcedPad) return; // this app only works with the touchpad
     setMode('dpad');
   });
-  $('#segPad').addEventListener('click', () => setMode('pad', !forcedPad));
+  const pickTouch = m => { if (forcedPad) { touchMode = m; try { localStorage.setItem('touchmode', m); } catch {} } setMode(m, !forcedPad); };
+  $('#segPad').addEventListener('click', () => pickTouch('pad'));
+  $('#segMirror').addEventListener('click', () => pickTouch('mirror'));
   // Apps without D-pad support (Netflix...): switch to the touchpad by itself and lock the D-pad
   // for as long as the app is open; going back Home restores whatever the user had picked.
   function onPadMode(touch) {
     if (touch === forcedPad) return;
     forcedPad = touch;
     $('#segDpad').classList.toggle('locked', touch);
-    if (touch) { modeBefore = $('#segPad').classList.contains('on') ? 'pad' : 'dpad'; setMode('pad', false); }
+    if (touch) { modeBefore = mode; setMode(mode === 'mirror' ? 'mirror' : touchMode, false); }
     else { setMode(modeBefore || 'dpad', false); modeBefore = null; }
   }
   let savedMode = 'dpad';
   try { savedMode = localStorage.getItem('tvmode') || 'dpad'; } catch {}
-  setMode(savedMode);
+  setMode(['pad', 'mirror'].includes(savedMode) ? savedMode : 'dpad');
+  mirrorLayout();
 
   // ---------- touchpad ----------
   const pad = $('#padView');

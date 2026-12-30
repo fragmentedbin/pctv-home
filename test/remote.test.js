@@ -123,3 +123,20 @@ test('sleep timer: set, extend, change the action, cancel; and it survives a pho
   s = await tell({ min: 0 }); assert.equal(s.left, 0);
   a.ws.close(); b.ws.close();
 });
+
+test('mirror: only phones that ask get pictures, the newest one, and it stops with the last viewer', async () => {
+  const browser = require('../src/server/lib/browser'), real = browser.setMirror; let cast = null;
+  browser.setMirror = fn => { cast = fn; };
+  const open = () => new Promise(res => { const ws = new WebSocket(`ws://127.0.0.1:${PORT}/ws`), pics = []; ws.on('message', (d, bin) => { if (bin) pics.push(d.toString()); }); ws.on('open', () => res({ ws, pics })); });
+  const wait = async f => { for (let i = 0; i < 200 && !f(); i++) await new Promise(r => setTimeout(r, 10)); return !!f(); };
+  try {
+    const a = await open(), b = await open();
+    a.ws.send('{"t":"mirror","a":"on"}'); assert.ok(await wait(() => cast));
+    for (let i = 1; i <= 20; i++) cast(Buffer.from('p' + i));
+    assert.ok(await wait(() => a.pics.includes('p20')), 'always ends on the newest picture');
+    assert.equal(b.pics.length, 0);
+    b.ws.send('{"t":"mirror","a":"on"}'); assert.ok(await wait(() => b.pics[0] === 'p20'), 'a late phone gets the current picture at once');
+    a.ws.close(); await new Promise(r => setTimeout(r, 80)); assert.ok(cast, 'still one viewer');
+    b.ws.close(); assert.ok(await wait(() => cast === null));
+  } finally { browser.setMirror = real; }
+});

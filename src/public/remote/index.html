@@ -47,6 +47,7 @@
   <div class="seg" role="tablist">
     <button id="segDpad" class="on">D-pad</button>
     <button id="segPad">Touchpad</button>
+    <button id="segMirror">Mirror</button>
   </div>
 
   <main class="stage">
@@ -65,6 +66,19 @@
         <div class="rail" id="rail"><div class="thumb" id="thumb"><i></i><i></i><i></i></div></div>
         <button class="sc" data-scroll="-1" aria-label="Scroll down"><svg viewBox="0 0 24 24"><path d="M12 19L4 6h16z"/></svg></button>
       </div>
+    </div>
+    <div id="mirrorView" class="mirror" hidden>
+      <div class="m-turn" id="mTurn">
+        <div class="m-side">
+          <button id="mExit" aria-label="Leave full screen"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+          <button data-cmd="back" aria-label="Back"><svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h11a5 5 0 010 10h-3"/></svg></button>
+          <button data-cmd="home" aria-label="Home"><svg viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v8a1 1 0 01-1 1h-4v-6h-6v6H5a1 1 0 01-1-1z"/></svg></button>
+          <button data-key="playpause" data-norepeat aria-label="Play or pause"><svg viewBox="0 0 24 24"><path d="M5 5l8 7-8 7z" fill="currentColor" stroke="none"/><path d="M16 6v12M20 6v12"/></svg></button>
+        </div>
+        <div class="m-box" id="mBox"><img id="mImg" alt=""><i class="m-tap" id="mTap"></i><span class="m-wait" id="mWait">Waiting for the TV…</span></div>
+      </div>
+      <button class="m-full" id="mFull"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>Full screen</button>
+      <p class="m-hint">Tap to click · drag to scroll · swipe a row sideways<br>Pinch to zoom · hold to preview without clicking<br>A film can be black here (copy protection). The TV still shows it.</p>
     </div>
   </main>
 

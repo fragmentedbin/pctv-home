@@ -377,13 +377,15 @@ async function connect() {
         const { x, y } = JSON.parse(msg.params.payload);
         call('Input.dispatchMouseEvent', { type: 'mouseMoved', x: +x, y: +y, button: 'none' }).catch(() => {});
       } catch {}
+    } else if (msg.method === 'Page.screencastFrame') {
+      onCastFrame(c, msg.params);
     } else if (msg.method === 'Page.frameNavigated' && !msg.params.frame.parentId) {
       c.url = msg.params.frame.url;
       events.emit('url', c.url);
       onFocusReport({ editable: false }); // new page in the main frame
     }
   });
-  ws.on('close', () => { if (conn === c) { conn = null; onFocusReport({ editable: false }); } });
+  ws.on('close', () => { if (conn === c) { conn = null; onFocusReport({ editable: false }); mirror?.(null); } });
   conn = c;
   events.emit('url', c.url);
   console.log(`[browser] DevTools connected to ${page.url.slice(0, 60)}`);
@@ -406,6 +408,7 @@ async function connect() {
     await call('Page.addScriptToEvaluateOnNewDocument', { source: NAV_SCRIPT });
     await call('Runtime.evaluate', { expression: NAV_SCRIPT });
   } catch (e) { console.warn('[browser] focus hook failed:', e.message); }
+  startCast(); // a phone is mirroring: follow it to this tab
   ensureFullscreen(c.targetId, 'connected');
   closeExtraPages().catch(() => {}); // leftovers from an earlier run
   // Edge on Windows can restore its old window size a moment after starting: check again
@@ -442,6 +445,40 @@ function call(method, params = {}) {
     c.ws.send(JSON.stringify({ id, method, params }));
     setTimeout(() => { if (c.pending.delete(id)) reject(new Error(`${method} timeout`)); }, 4000);
   });
+}
+
+// ---------- mirror on the phone ----------
+// The kiosk page as a stream of JPEGs (only when something changes), and taps sent back as real clicks.
+// Copy-protected video is black in the pictures; the TV itself is not affected.
+let mirror = null;               // (jpeg Buffer | null when the TV browser is gone) => void
+const CAST = { format: 'jpeg', quality: 60, maxWidth: 1280, maxHeight: 1280, everyNthFrame: 1 };
+const CAST_GAP = 80;             // ms between pictures: about 12 a second is plenty and keeps the PC cool
+function startCast() { if (mirror && conn) call('Page.startScreencast', CAST).catch(e => console.warn('[mirror]', e.message)); }
+function onCastFrame(c, { data, metadata, sessionId }) {
+  c.view = { w: metadata.deviceWidth, h: metadata.deviceHeight };
+  if (mirror && conn === c) mirror(Buffer.from(data, 'base64'));
+  setTimeout(() => { if (conn === c) call('Page.screencastFrameAck', { sessionId }).catch(() => {}); }, CAST_GAP);
+}
+
+// Runs in the page: move the row under the finger sideways, by scrolling it or with its own arrow (Netflix).
+function swipeScript(x, y, dir) {
+  return `((x, y, dir) => {
+    const re = dir > 0 ? /handleNext|arrow-?right|chevron-?right|\\bnext\\b|more titles|selanjutnya|berikutnya|scroll right/i
+      : /handlePrev|arrow-?left|chevron-?left|\\bprev(ious)?\\b|scroll left|sebelumnya/i;
+    const start = document.elementFromPoint(x, y);
+    for (let e = start; e && e !== document.body && e !== document.documentElement; e = e.parentElement) {
+      const r = e.getBoundingClientRect();
+      if (r.height > innerHeight * 0.8) break;
+      if (e.scrollWidth > e.clientWidth + 8 && /auto|scroll/.test(getComputedStyle(e).overflowX)) {
+        e.scrollBy({ left: dir * e.clientWidth * 0.75, behavior: 'smooth' }); return 'scroll';
+      }
+      for (const b of e.querySelectorAll('button, [role=button], [class*="handle"]')) {
+        const q = b.getBoundingClientRect();
+        if (q.width && q.height && re.test((b.getAttribute('aria-label') || '') + ' ' + (b.className.baseVal ?? b.className) + ' ' + (b.dataset.uia || ''))) { b.click(); return 'pager'; }
+      }
+    }
+    return '';
+  })(${x}, ${y}, ${dir})`;
 }
 
 // ---------- background playback ----------
@@ -866,6 +903,27 @@ module.exports = {
       return null;
     }
   },
+  /** Start (fn) or stop (null) sending pictures of the page. */
+  setMirror(fn) {
+    const was = mirror; mirror = fn || null;
+    if (mirror && !was) startCast();
+    else if (!mirror && was && conn) call('Page.stopScreencast').catch(() => {});
+  },
+  /** A touch on the mirrored picture; x and y are 0..1 of the page. */
+  async mirrorInput(a, x, y, d) {
+    if (!conn?.view || ![x, y].every(v => v >= 0 && v <= 1)) return false;
+    const at = { x: Math.round(x * conn.view.w), y: Math.round(y * conn.view.h) };
+    const mouse = (type, o) => call('Input.dispatchMouseEvent', { type, ...at, ...o });
+    if (a === 'scroll') { await mouse('mouseWheel', { deltaX: 0, deltaY: Math.max(-2, Math.min(2, Number(d) || 0)) * conn.view.h }); return true; }
+    if (a === 'swipe') { await call('Runtime.evaluate', { expression: swipeScript(at.x, at.y, d < 0 ? -1 : 1), userGesture: true }); return true; }
+    await mouse('mouseMoved', { button: 'none' });
+    if (a !== 'tap') return a === 'hover';
+    await new Promise(r => setTimeout(r, 40)); // menus and cards react to the pointer first
+    await mouse('mousePressed', { button: 'left', buttons: 1, clickCount: 1 });
+    await mouse('mouseReleased', { button: 'left', clickCount: 1 });
+    return true;
+  },
+
   isParked: () => !!parked,
   /** The address of the app playing in the background. */
   async parkedUrl() { try { return (await listPages()).find(p => p.id === parked?.id)?.url || ''; } catch { return ''; } },

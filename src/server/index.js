@@ -423,7 +423,7 @@ function createServer(opts) {
     ws.isRemote = !isLocal(req.socket.remoteAddress);
     ws.send(JSON.stringify({ t: 'hello', input: input.status(), boot: BOOT_ID, name: pkg.productName, version: pkg.version, incognito: browser.isIncognito() }));
     broadcastRemotes();
-    ws.on('close', broadcastRemotes);
+    ws.on('close', () => { broadcastRemotes(); setMirror(ws, false); });
     ws.send(JSON.stringify({ t: 'focus', ...browser.focusState() }));
     ws.send(JSON.stringify({ t: 'media', on: mediaOn }));
     ws.send(JSON.stringify({ t: 'nowplaying', np: JSON.parse(npJson) }));
@@ -439,7 +439,7 @@ function createServer(opts) {
     }
     ws.on('message', raw => {
       let m; try { m = JSON.parse(raw); } catch { return; }
-      if (displayIsOff && ['key', 'back', 'hold', 'home', 'move', 'click', 'wheel', 'text', 'bs', 'seek-back', 'seek-fwd', 'sys'].includes(m.t)) wakeDisplay(); // any press on the phone turns the screen back on
+      if (displayIsOff && ['key', 'back', 'hold', 'home', 'move', 'click', 'wheel', 'text', 'bs', 'seek-back', 'seek-fwd', 'sys'].includes(m.t) || (m.t === 'mirror' && !['on', 'off'].includes(m.a))) wakeDisplay(); // any press on the phone turns the screen back on
       switch (m.t) {
         case 'key':
           if (m.k === 'playpause') doPlayPause();
@@ -470,6 +470,10 @@ function createServer(opts) {
           break;
         }
         case 'bs': for (let i = 0; i < Math.min(Number(m.n) || 0, 200); i++) input.key('backspace'); break;
+        case 'mirror': // see the TV's page on the phone and touch it there
+          if (m.a === 'on' || m.a === 'off') setMirror(ws, m.a === 'on');
+          else if (['tap', 'hover', 'scroll', 'swipe'].includes(m.a)) browser.mirrorInput(m.a, m.x, m.y, m.d).catch(() => {});
+          break;
         case 'timer': // sleep timer: minutes from now (0 = off), or add minutes to the running one
           if (m.add && sleepTimer) setSleepTimer((sleepTimer.endsAt - Date.now()) / 60000 + Number(m.add), sleepTimer.action);
           else if (!m.add) setSleepTimer(Number(m.min), m.action);
@@ -510,6 +514,28 @@ function createServer(opts) {
   // The PC's display was turned off by the screensaver; any remote input switches it back on.
   let displayIsOff = false;
   function wakeDisplay() { displayIsOff = false; power.displayOn().catch(() => {}); }
+
+  // ---------- mirror ----------
+  // Each phone gets the newest picture when it has finished receiving the last one, so slow Wi-Fi
+  // means fewer pictures, not older ones.
+  const viewers = new Map();                  // ws -> { busy, seen }
+  let picture = null;                         // { jpeg, n }
+  function sendPicture(ws, v) {
+    if (v.busy || !picture || v.seen === picture.n || ws.readyState !== 1) return;
+    v.busy = true; v.seen = picture.n;
+    ws.send(picture.jpeg, { binary: true }, () => { v.busy = false; if (viewers.get(ws) === v) sendPicture(ws, v); });
+  }
+  function onPicture(jpeg) {
+    if (!jpeg) { picture = null; for (const ws of viewers.keys()) ws.send('{"t":"mirror","live":false}'); return; }
+    picture = { jpeg, n: (picture?.n || 0) + 1 };
+    for (const [ws, v] of viewers) sendPicture(ws, v);
+  }
+  function setMirror(ws, on) {
+    if (on && ws.readyState === 1) {
+      const v = { busy: false, seen: 0 };
+      viewers.set(ws, v); browser.setMirror(onPicture); sendPicture(ws, v);
+    } else if (viewers.delete(ws) && !viewers.size) { picture = null; browser.setMirror(null); }
+  }
 
   // Apps without D-pad support (Netflix...): tell the phones to switch to the touchpad.
   let touchOnly = false;
@@ -795,6 +821,7 @@ function createServer(opts) {
   function stop() {
     try { watcher?.close(); } catch {}
     clearInterval(mediaTimer);
+    viewers.clear(); browser.setMirror(null);
     clearInterval(lockTimer);
     browser.events.off('url', enforceLock);
     clearTimeout(sleepTimer?.t);
