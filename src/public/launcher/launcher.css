@@ -240,7 +240,7 @@ html.idle, html.idle * { cursor: none !important; }
 .chip[hidden] { display: none; }
 .chip b { color: var(--text); font-weight: 600; }
 .chip .dim { color: var(--text-3); }
-.chip-btn { font: inherit; font-size: .9rem; font-weight: 500; color: var(--text-2); cursor: default; height: 38px; padding: 0 14px 0 11px; }
+.chip-btn { font: inherit; font-size: .9rem; font-weight: 500; color: var(--text-2); height: 38px; padding: 0 14px 0 11px; }
 .chip-btn.focused { transform: scale(1.06); box-shadow: 0 0 0 3px #fff; color: var(--text); background: rgba(255,255,255,.14); }
 .ping { font-variant-numeric: tabular-nums; font-weight: 600; }
 .ping.good { color: var(--good); } .ping.ok { color: var(--warn); } .ping.bad { color: var(--error); }
@@ -313,14 +313,13 @@ body.incognito .backdrop { filter: grayscale(.85) brightness(.75); }
 .np-title { font-size: 1.25rem; font-weight: 600; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .np-artist { font-size: .95rem; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-height: 1.2em; }
 .np-btns { display: flex; gap: 8px; margin-top: 10px; }
-.np-btn { font: inherit; font-size: .9rem; font-weight: 500; color: var(--text); background: rgba(255,255,255,.1); border: 0; border-radius: 999px; height: 36px; padding: 0 16px; display: inline-flex; align-items: center; gap: 6px; cursor: default; }
+.np-btn { font: inherit; font-size: .9rem; font-weight: 500; color: var(--text); background: rgba(255,255,255,.1); border: 0; border-radius: 999px; height: 36px; padding: 0 16px; display: inline-flex; align-items: center; gap: 6px; }
 .np-btn svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
 .np-btn .i-play { fill: currentColor; stroke: none; display: none; }
 .np.paused .np-btn .i-play { display: block; } .np.paused .np-btn .i-pause { display: none; }
 @media (max-width: 1100px) { .np { position: static; width: auto; margin-top: 1rem; } }
 
 .qr-card[hidden] { display: none; }
-#remoteChip.focusable { cursor: default; }
 #remoteChip.focusable.focused { transform: scale(1.06); box-shadow: 0 0 0 3px #fff; }
 
 /* ---------- screensaver (OLED friendly: true black, dim, small, moving) ---------- */
@@ -478,3 +477,9 @@ button.primary.focused { background: var(--primary); }
 .splash { background: radial-gradient(60% 60% at 50% 45%, color-mix(in srgb, var(--a, #333) 24%, var(--bg)) 0%, var(--bg) 75%); } .splash-icon img { filter: none; }
 .splash-bar { height: 6px; border-radius: 3px; background: var(--second-box); } .splash-bar i { background: var(--primary); }
 .screen-opt.focused, .who-opt.focused, .np, .hero-meta .badge { --text-3: var(--text-2); } /* helper text stays readable on the highlight */
+
+/* the mouse (or the phone's touchpad) over something you can press: a hand, and a lighter surface */
+.focusable, .focusable * { cursor: pointer; } input.focusable { cursor: text; }
+button.focusable:hover:not(.primary, .danger), .toggle.focusable:hover { background: var(--second-box); color: var(--on-second-box); }
+button.primary:hover, button.danger:hover { filter: brightness(1.1); }
+button.ghost.focused { background: var(--second-box); color: var(--on-second-box); box-shadow: 0 0 0 3px var(--bg), 0 0 0 6px var(--primary); }

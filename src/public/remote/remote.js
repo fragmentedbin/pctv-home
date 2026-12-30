@@ -653,7 +653,7 @@
     who = m;
     const me = m.profiles.find(p => p.id === m.active);
     setSeed(me?.color);
-    $('#whoRowSub').textContent = me ? `${me.name} is watching${m.pin ? ' · PIN on' : ''}` : '';
+    $('#whoRowSub').textContent = me ? `${me.name}${m.pin ? ' · PIN on' : ''}` : '';
     drawWho();
   }
   async function whoDo(title, run, done) {
@@ -904,7 +904,8 @@
   let sup = null;
   function onSupporter(m) {
     sup = m;
-    $('#supRow').hidden = !m.enabled;
+    $('#supRow').hidden = !m.enabled || m.unlocked;   // a supporter gets a quiet note beside the version
+    $('#supBadge').hidden = !m.unlocked;
     $('#supRowTitle').textContent = m.unlocked ? T.rowOk : T.rowLocked;
     $('#supRowSub').textContent = m.unlocked ? T.rowOkSub : T.rowLockedSub;
     $('#supRow').classList.toggle('on', !!m.unlocked);
@@ -1038,9 +1039,8 @@
   }));
   function setIncognito(on) {
     $('#incogSys').classList.toggle('on', !!on);
-    $('#incogSysTitle').textContent = on ? 'Exit incognito' : 'Incognito mode';
-    $('#incogSysSub').textContent = on ? 'Incognito is on. Leaving deletes everything from this session'
-      : 'Private session on the TV. No logins or history are kept';
+    $('#incogSys').setAttribute('aria-pressed', !!on);
+    $('#incogSysSub').textContent = on ? 'On' : 'Off';
     document.body.classList.toggle('incognito', !!on);
   }
   function onSysAck(m) {
@@ -1075,12 +1075,13 @@
   function drawFeed(b, on) {
     const name = b.dataset.feed === 'netflix' ? 'Netflix' : 'YouTube';
     b.setAttribute('aria-pressed', on);
-    b.querySelector('b').textContent = `${name} row on Home: ${on ? 'on' : 'off'}`;
-    b.querySelector('small').textContent = on ? `Updated each time ${name} opens. Tap to turn off and forget the list` : `Tap to show what ${name} recommends on the TV`;
+    b.setAttribute('aria-label', `${name} row on the TV's Home`);
+    b.querySelector('small').textContent = on ? 'On' : 'Off';
+    return on ? `${name} row is on. It updates each time ${name} opens` : `${name} row is off and its list is forgotten`;
   }
   const loadFeed = async () => { try { const f = await (await api('/api/feed', null, 'GET')).json(); feedBtns.forEach(b => drawFeed(b, f[b.dataset.feed].on)); } catch {} };
   feedBtns.forEach(b => { drawFeed(b, true); b.addEventListener('click', async () => {
-    try { drawFeed(b, (await (await api('/api/feed', { site: b.dataset.feed, on: b.getAttribute('aria-pressed') !== 'true' })).json()).on); } catch { $('#sysMsg').textContent = 'The TV did not answer'; }
+    try { $('#sysMsg').textContent = drawFeed(b, (await (await api('/api/feed', { site: b.dataset.feed, on: b.getAttribute('aria-pressed') !== 'true' })).json()).on); } catch { $('#sysMsg').textContent = 'The TV did not answer'; }
   }); });
 
   $('#sysBtn').addEventListener('click', () => {

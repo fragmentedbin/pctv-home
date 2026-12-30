@@ -123,37 +123,40 @@
 
   <!-- system sheet -->
   <div class="sheet" id="sysSheet" role="dialog" aria-modal="true" aria-labelledby="sysSheetTitle" hidden>
-    <div class="sheet-card">
-      <h3 id="sysSheetTitle">System <small id="appVersion" class="ver"></small></h3>
-      <div class="sys-group">
-        <button class="sys" data-sys="reload"><b>Reload page</b><small>Refresh what's on the TV</small></button>
-        <button class="sys" data-sys="restart-tv"><b>Restart TV Home</b><small>Fixes most problems. Reopens what you were watching</small></button>
+    <div class="sheet-card sys-card">
+      <div class="sys-head">
+        <h3 id="sysSheetTitle">System</h3>
+        <small class="ver"><span id="appVersion"></span><span id="supBadge" hidden> · Supporter ♥</span></small>
+        <button class="icon" data-close aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
       </div>
       <button class="sys upd-row" id="updRow" hidden><b id="updTitle"></b><small id="updSub"></small></button>
+      <div class="sys-group">
+        <button class="sys tile" id="whoRow"><i class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.5" r="3.5"/><path d="M5 19.5a7 7 0 0114 0"/></svg></i><span><b>Profiles</b><small id="whoRowSub"></small></span></button>
+        <button class="sys tile incog" id="incogSys" data-sys="incognito-toggle"><i class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11h16M7 11l1.5-5h7L17 11"/><circle cx="8" cy="16" r="2.5"/><circle cx="16" cy="16" r="2.5"/><path d="M10.5 15.5h3"/></svg></i><span><b>Incognito</b><small id="incogSysSub"></small></span></button>
+        <button class="sys tile" data-feed="youtube" aria-pressed="true"><i class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="12" rx="3.5"/><path d="M10.5 9.5v5l4-2.5z" fill="currentColor"/></svg></i><span><b>YouTube row</b><small></small></span></button>
+        <button class="sys tile" data-feed="netflix" aria-pressed="true"><i class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M8 5v14M16 5v14M3 9.7h5M3 14.3h5M16 9.7h5M16 14.3h5"/></svg></i><span><b>Netflix row</b><small></small></span></button>
+        <button class="sys tile" data-sys="reload"><i class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12a7 7 0 11-2-4.9"/><path d="M19 4v4h-4"/></svg></i><span><b>Reload page</b><small>Same app</small></span></button>
+        <button class="sys tile" data-sys="restart-tv"><i class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="12" rx="2.5"/><path d="M8.5 20.5h7M9.7 11a2.5 2.5 0 104.6-1.3M14.6 7.7v2.2h-2.2"/></svg></i><span><b>Restart TV</b><small>If it’s stuck</small></span></button>
+      </div>
       <button class="sys sup-row" id="supRow" hidden><b id="supRowTitle"></b><small id="supRowSub"></small></button>
-      <button class="sys who-row" id="whoRow"><b>Profiles &amp; PIN</b><small id="whoRowSub"></small></button>
-      <button class="sys incog" id="incogSys" data-sys="incognito-toggle"><b id="incogSysTitle">Incognito mode</b><small id="incogSysSub">Private session on the TV. No logins or history are kept</small></button>
-      <button class="sys" data-feed="youtube" aria-pressed="true"><b></b><small></small></button>
-      <button class="sys" data-feed="netflix" aria-pressed="true"><b></b><small></small></button>
       <div class="sys-screens" id="sysTimer">
         <small id="timerLabel">Sleep timer</small>
-        <div class="sys-screen-list" id="timerMins" role="group" aria-labelledby="timerLabel">
-          <button data-min="0">Off</button><button data-min="15">15 min</button><button data-min="30">30 min</button><button data-min="60">1 h</button><button data-min="90">1½ h</button><button data-min="120">2 h</button>
+        <div class="pick" id="timerMins" role="group" aria-labelledby="timerLabel">
+          <button data-min="0">Off</button><button data-min="15" aria-label="15 minutes">15m</button><button data-min="30" aria-label="30 minutes">30m</button><button data-min="60" aria-label="1 hour">1h</button><button data-min="90" aria-label="1 and a half hours">1½h</button><button data-min="120" aria-label="2 hours">2h</button>
         </div>
-        <div class="sys-screen-list" id="timerActs" role="group" aria-label="When the timer ends"><button data-act="screen">then screen off</button><button data-act="pc">then PC sleeps</button></div>
+        <div class="pick" id="timerActs" role="group" aria-label="When the timer ends"><button data-act="screen">Screen off</button><button data-act="pc">PC sleeps</button></div>
       </div>
       <div class="sys-screens" id="sysScreens" hidden>
         <small>Show TV Home on</small>
         <div class="sys-screen-list" id="sysScreenList"></div>
       </div>
       <div class="sys-group power">
-        <button class="sys" data-sys="sleep" data-confirm="Put the PC to sleep?"><b>Sleep</b></button>
-        <button class="sys" data-sys="reboot" data-confirm="Restart the PC?"><b>Restart PC</b></button>
-        <button class="sys danger" data-sys="shutdown" data-confirm="Shut down the PC?"><b>Shut down</b></button>
+        <button class="sys" data-sys="sleep" data-confirm="Put the PC to sleep?"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 14.5A8 8 0 119.5 4.5a6.5 6.5 0 0010 10z"/></svg><b>Sleep</b></button>
+        <button class="sys" data-sys="reboot" data-confirm="Restart the PC?"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12a7 7 0 11-2-4.9"/><path d="M19 4v4h-4"/></svg><b>Restart PC</b></button>
+        <button class="sys danger" data-sys="shutdown" data-confirm="Shut down the PC?"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v8"/><path d="M6.3 6.8a8 8 0 1011.4 0"/></svg><b>Shut down</b></button>
       </div>
       <p id="sysMsg" class="msg" role="status"></p>
       <button class="sys cancel" id="sysCancel" data-sys="cancel-power" hidden><b>Cancel restart / shutdown</b></button>
-      <button class="link" data-close>Close</button>
     </div>
   </div>
 

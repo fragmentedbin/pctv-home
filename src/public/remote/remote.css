@@ -274,8 +274,6 @@ button.primary { background: var(--accent); color: var(--on-primary); font-weigh
 .tv-star { flex: none; width: 48px; height: 48px; font-size: 22px; background: transparent; color: var(--muted); } .tv-star.on { color: #fbbf24; }
 
 /* sleep timer */
-#timerActs { margin-top: 8px; }
-#sysTimer .sys-screen-list button { text-align: center; }
 .timer-pill { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 8px 8px 14px; border-radius: 12px; background: var(--surface2); font-size: 13px; }
 .timer-pill[hidden] { display: none; } .timer-pill button { background: transparent; border-radius: 9px; padding: 6px 0; text-align: left; } #timerOpen { flex: 1; } #timerAdd { padding: 6px 12px; background: rgba(255,255,255,.1); font-weight: 600; }
 .timer-pill.soon { background: var(--third-box); color: var(--on-third-box); }
@@ -357,9 +355,6 @@ button.primary { background: var(--accent); color: var(--on-primary); font-weigh
 .sys, .opt-list button, .who-item { border-radius: 24px; background: var(--surface-3); }
 .sys { padding: 15px 18px; } .sys:active, .opt-list button:active { border-radius: 14px; }
 .sys b, .opt-list b { font-weight: 500; }
-.sys[aria-pressed=true], .sys.incog.on { background: var(--primary); color: var(--on-primary); }
-.sys[aria-pressed=true] small, .sys.incog.on small { color: inherit; opacity: .8; }
-.power .sys { border-radius: 28px; padding: 18px 6px; }
 .sys.danger { background: var(--error-box); } .sys.danger b { color: var(--on-error-box); }
 .sys-screen-list button { border-radius: 16px; padding: 12px 15px; font-weight: 500; background: var(--surface-3); }
 .sys-screen-list button.on { background: var(--second-box); color: var(--on-second-box); box-shadow: none; border-radius: 22px; }
@@ -375,5 +370,37 @@ button.primary { background: var(--accent); color: var(--on-primary); font-weigh
 .sys.armed, .opt-list .armed { background: var(--error); } .sys.armed b, .sys.armed small, .opt-list .armed b, .opt-list .armed small { color: #4a0905; }
 .sys.sup-row { background: var(--third-box); color: var(--on-third-box); } .sys.sup-row.on { background: var(--surface-3); color: var(--text); }
 .sys.cancel { background: var(--third-box); }
-.sup-row, .who-row, .sys.incog, #timerActs { margin-top: 0; } /* the sheet's own gap spaces them */
+.sup-row, .who-row, .sys.incog { margin-top: 0; } /* the sheet's own gap spaces them */
 .who-item.on, .sys-screen-list button.on, .sys.sup-row, .sys.cancel { --muted: var(--text-2); } .sys.sup-row.on { --muted: var(--text-3); } /* helper text stays readable on a filled tile */
+
+/* ---------- the system menu: a quick settings panel that fits one phone screen ---------- */
+.sys-card { gap: 14px; padding-top: 0; }
+.sys-card::before { display: none; }
+.sys-head { position: sticky; top: 0; z-index: 2; display: flex; align-items: baseline; gap: 10px; padding: 24px 0 8px; margin-bottom: -8px; background: var(--surface); }
+.sys-head::before { content: ''; position: absolute; top: 10px; left: 50%; width: 34px; height: 4px; margin-left: -17px; border-radius: 2px; background: var(--text-3); opacity: .6; }
+.sys-head h3 { margin: 0; } .sys-head .ver { flex: 1; margin: 0; }
+.sys-head .icon { align-self: center; background: var(--surface-3); }
+.sys-group { gap: 8px; }
+.tile { flex-direction: row; align-items: center; gap: 11px; min-height: 62px; padding: 9px 12px 9px 10px; border-radius: 31px; }
+.tile .ic { flex: none; width: 42px; height: 42px; border-radius: 50%; display: grid; place-items: center; background: var(--surface-4); color: var(--text-2); }
+.tile .ic svg { width: 22px; height: 22px; }
+.tile span { min-width: 0; } .tile b, .tile small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tile b { font-size: 14.5px; line-height: 1.3; } .tile small { line-height: 1.35; }
+.tile:active { border-radius: 20px; }
+.tile[aria-pressed=true] { background: var(--second-box); color: var(--on-second-box); --muted: var(--text-2); }
+.tile[aria-pressed=true] .ic { background: var(--primary); color: var(--on-primary); }
+.sys-card .sys-screens > small { margin: 0 0 8px; font-size: 13px; }
+.pick { display: flex; gap: 3px; } .pick + .pick { margin-top: 6px; }
+.pick button { flex: 1 1 0; height: 44px; font-size: 14px; font-weight: 500; border-radius: 8px; background: var(--surface-3); color: var(--text-2); }
+.pick button:first-child { border-radius: 22px 8px 8px 22px; } .pick button:last-child { border-radius: 8px 22px 22px 8px; }
+.pick button.on { background: var(--second-box); color: var(--on-second-box); border-radius: 22px; }
+.power .sys { flex-direction: row; justify-content: center; gap: 7px; height: 52px; padding: 0 6px; border-radius: 26px; }
+.power .sys svg { flex: none; width: 18px; height: 18px; } .power .sys b { font-size: 13.5px; white-space: nowrap; }
+.sys.danger svg { color: var(--on-error-box); } .sys.armed svg { color: #4a0905; }
+.sys-card .msg:empty { display: none; }
+@media (max-width: 350px) { .power .sys svg, .sys-card .sup-row small { display: none; } .tile { gap: 8px; padding: 8px; } .tile .ic { width: 32px; height: 32px; } .tile .ic svg { width: 18px; height: 18px; } .tile b { font-size: 13px; } }
+.sys-group { grid-template-columns: repeat(2, minmax(0, 1fr)); } .sys-group.power { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.sys-card .sup-row, .sys-card .upd-row { flex-direction: row; align-items: center; justify-content: space-between; gap: 10px; min-height: 48px; padding: 8px 18px; }
+.sys-card .sup-row b, .sys-card .upd-row b { flex: none; max-width: 62%; font-size: 14.5px; } .sys-card .upd-row small { text-align: right; min-width: 0; }
+.sys-card .sys.sup-row { background: var(--surface-3); color: var(--text); --muted: var(--text-3); }
+.sys-group:has(#pinOff[hidden]) #pinSet { grid-column: 1 / -1; }
