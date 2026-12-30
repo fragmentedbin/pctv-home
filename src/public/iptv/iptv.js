@@ -484,4 +484,6 @@
 
   // the active profile's colour
   fetch('/api/profiles').then(r => r.json()).then(p => setSeed(p.profiles.find(x => x.id === p.active)?.color)).catch(() => {});
+
+  Pattern.start(document.body, { paused: () => !document.querySelector('#player').hidden });
 })();

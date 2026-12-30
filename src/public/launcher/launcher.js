@@ -217,6 +217,7 @@
   }
 
   // ---------- ambient backdrop + hero ----------
+  Pattern.start($('.backdrop'));
   let bdFront = $('#bdA'), bdBack = $('#bdB'), ambientT = null, heroKey = null;
   function updateAmbient(el) {
     clearTimeout(ambientT);
@@ -229,6 +230,7 @@
       bdBack.style.setProperty('--a', a);
       bdBack.style.setProperty('--c', c);
       bdBack.querySelector('.bd-logo').src = (t && L.icon) || '';
+      document.documentElement.style.setProperty('--seed-2', a); // the pattern picks up the app's colour
       bdBack.classList.add('show'); bdFront.classList.remove('show');
       [bdFront, bdBack] = [bdBack, bdFront];
     }, 90);
@@ -284,6 +286,7 @@
       if (r.right > rr.right - pad) row.scrollLeft += r.right - (rr.right - pad);
       else if (r.left < rr.left + pad) row.scrollLeft -= (rr.left + pad) - r.left;
       updateAmbient(el);
+      Pattern.lean((r.left + r.width / 2) / innerWidth, (r.top + r.height / 2) / innerHeight);
     }
     if (activeLayer() === $('#main')) slideRows();
     if (activeLayer() === $('#main')) lastMainFocus = Math.max(0, layerItems().indexOf(el));

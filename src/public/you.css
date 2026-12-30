@@ -25,3 +25,12 @@
     --third-box: oklch(from var(--seed) .4 .065 calc(h + 60)); --on-third-box: oklch(from var(--seed) .92 .04 calc(h + 60));
   }
 }
+/* the living background (pattern.js): dark enough that every text stays readable on it */
+:root { --pat-1: #15211f; --pat-2: #1a2b28; --pat-3: #1b332e; --pat-4: #232a3a; }
+@supports (color: oklch(from red l c h)) {
+  :root {
+    --pat-1: oklch(from var(--seed-2, var(--seed)) .225 .03 h); --pat-2: oklch(from var(--seed-2, var(--seed)) .26 .055 h);
+    --pat-3: oklch(from var(--seed-2, var(--seed)) .295 .07 h); --pat-4: oklch(from var(--seed) .275 .055 calc(h + 60));
+  }
+}
+.pattern { position: fixed; inset: 0; width: 100%; height: 100%; z-index: -1; pointer-events: none; }

@@ -274,7 +274,7 @@ function createServer(opts) {
     const r = await iptv.channels(true, countryOf());
     res.json({ ok: true, count: r.channels.length, error: r.error });
   });
-  for (const f of ['you.css', 'you.js']) app.get('/' + f, (req, res) => res.sendFile(path.join(PUB, f)));
+  for (const f of ['you.css', 'you.js', 'pattern.js']) app.get('/' + f, (req, res) => res.sendFile(path.join(PUB, f)));
   app.use('/launcher', express.static(path.join(PUB, 'launcher')));
   app.use('/remote', express.static(path.join(PUB, 'remote')));
   app.use('/panel', localOnly, express.static(path.join(PUB, 'panel')));

@@ -123,3 +123,4 @@ kbd { background: var(--surface-4); border: 0; border-radius: 8px; }
 .dr { border: 0; border-radius: 2.6vh; padding: 1.5vh 1.6vh; } .dr.focused { border-radius: 1.6vh; }
 #toast { border: 0; background: var(--surface-4); }
 .ch.focused, .ct.focused { --text-3: var(--text-2); } /* helper text stays readable on the highlight */
+#browse { background: none; } /* the living background shows through */

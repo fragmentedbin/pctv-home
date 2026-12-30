@@ -1116,4 +1116,6 @@
       $('#tName').value = ''; $('#tUrl').value = ''; $('#tIcon').value = ''; $('#tTv').checked = false;
     } catch (err) { $('#tMsg').textContent = 'Failed: ' + err.message; }
   });
+
+  Pattern.start();
 })();
