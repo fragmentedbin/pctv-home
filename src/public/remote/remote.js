@@ -1050,8 +1050,18 @@
     } catch {}
   }
 
+  // the "YouTube for you" row on the TV's Home, per profile
+  let feedOn = true;
+  function drawFeed(on) {
+    feedOn = on; $('#feedRow').setAttribute('aria-pressed', on);
+    $('#feedTitle').textContent = 'YouTube row on Home: ' + (on ? 'on' : 'off');
+    $('#feedSub').textContent = on ? 'Your recommendations, updated each time YouTube opens. Tap to turn off and forget them' : 'Tap to show your YouTube recommendations on the TV';
+  }
+  const loadFeed = async () => { try { drawFeed((await (await api('/api/feed', null, 'GET')).json()).on); } catch {} };
+  $('#feedRow').addEventListener('click', async () => { try { drawFeed((await (await api('/api/feed', { on: !feedOn })).json()).on); } catch { $('#sysMsg').textContent = 'The TV did not answer'; } });
+
   $('#sysBtn').addEventListener('click', () => {
-    loadScreens();
+    loadScreens(); loadFeed();
     document.querySelectorAll('.sheet').forEach(s => (s.hidden = true));
     $('#sysMsg').textContent = '';
     $('#sysSheet').hidden = false;

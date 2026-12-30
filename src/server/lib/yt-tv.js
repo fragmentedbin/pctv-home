@@ -8,6 +8,7 @@
 // Ported from VacuumTube (https://github.com/shy1132/VacuumTube), MIT License,
 // Copyright (c) 2025-2026 shy. See THIRD_PARTY_NOTICES.md.
 const os = require('os');
+const { HOME_FEEDS, MAX, pickVideos } = require('./yt-feed');
 
 function osInfo() {
   if (process.platform === 'win32') return { name: 'Windows', version: os.release().split('.').slice(0, 2).join('.') };
@@ -80,6 +81,25 @@ module.exports = function ytTvScript(o) {
   }, 10);
   setTimeout(() => clearInterval(cfgTimer), 60000);
 
+  // Home's "YouTube for you" row: hand over the first recommendations when YouTube loads its own home feed
+  const pickVideos = ${pickVideos};
+  // A video opened from that row can get lost behind YouTube's "who's watching" screen: go to it once the home feed is in
+  let wanted = location.hash.startsWith('#/watch') ? location.hash : '';
+  const wantedUntil = Date.now() + 60000;
+  addEventListener('playing', () => { if (location.hash.startsWith('#/watch')) wanted = ''; }, true);
+  function shareFeed(xhr) {
+    try {
+      if (!xhr.__feed || xhr.status !== 200) return;
+      if (wanted && Date.now() < wantedUntil && !location.hash.startsWith('#/watch')) location.hash = wanted;
+      wanted = '';
+      const videos = pickVideos(typeof xhr.response === 'string' ? JSON.parse(xhr.response) : xhr.response, ${MAX});
+      if (videos.length) window.__tvFeed(JSON.stringify(videos));
+    } catch (e) {}
+  }
+  function isHomeFeed(url, body) {
+    try { return /^(https:\/\/www\.youtube\.com)?\/youtubei\/v1\/browse\b/.test(url) && ${JSON.stringify(HOME_FEEDS)}.includes(JSON.parse(body).browseId); } catch (e) { return false; }
+  }
+
   // 2) API requests/responses that may go out before the configs are patched
   const Orig = window.XMLHttpRequest;
   function patchRequest(url, body) {
@@ -103,7 +123,7 @@ module.exports = function ytTvScript(o) {
     const xhr = new Orig();
     const open = xhr.open, send = xhr.send;
     xhr.open = function (method, url) { this.__url = url; return open.apply(this, arguments); };
-    xhr.send = function (body) { return send.call(this, patchRequest(this.__url, body)); };
+    xhr.send = function (body) { if (isHomeFeed(this.__url, body)) { this.__feed = true; Orig.prototype.addEventListener.call(this, 'load', () => setTimeout(shareFeed, 0, this)); } return send.call(this, patchRequest(this.__url, body)); };
     let done = false, text = null;
     const fix = () => {
       if (done || xhr.readyState !== 4 || (xhr.responseType && xhr.responseType !== 'text')) return;

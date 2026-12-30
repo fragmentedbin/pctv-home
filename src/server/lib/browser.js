@@ -361,7 +361,7 @@ async function connect() {
   if (!pages.length) throw new Error('no page target');
   const page = pages.find(p => p.id === wantedTarget) || pages.find(p => !parked || p.id !== parked.id) || pages[0];
   const ws = new WebSocket(page.webSocketDebuggerUrl); // no Origin header -> allowed by Chrome
-  const c = { ws, targetId: page.id, pending: new Map(), nextId: 1, url: page.url };
+  const c = { ws, targetId: page.id, pending: new Map(), nextId: 1, url: page.url, incognito, profileDir };
   await new Promise((res, rej) => { ws.once('open', res); ws.once('error', rej); });
   ws.on('message', raw => {
     const msg = JSON.parse(raw);
@@ -371,6 +371,9 @@ async function connect() {
       msg.error ? reject(new Error(msg.error.message)) : resolve(msg.result);
     } else if (msg.method === 'Runtime.bindingCalled' && msg.params.name === '__tvFocus') {
       try { onFocusReport(JSON.parse(msg.params.payload)); } catch {}
+    } else if (msg.method === 'Runtime.bindingCalled' && msg.params.name === '__tvFeed') {
+      // recommendations from YouTube's TV home; never from incognito, and only for the profile this window belongs to
+      try { if (!c.incognito && /^https:\/\/www\.youtube\.com\/tv\b/.test(c.url)) events.emit('feed', JSON.parse(msg.params.payload), c.profileDir); } catch {}
     } else if (msg.method === 'Runtime.bindingCalled' && msg.params.name === '__tvHover') {
       // D-pad focus -> a real (trusted) mouse-over inside the page; the OS pointer doesn't move
       try {
@@ -394,6 +397,7 @@ async function connect() {
     await call('Runtime.enable');
     await call('Runtime.addBinding', { name: '__tvFocus' });
     await call('Runtime.addBinding', { name: '__tvHover' });
+    await call('Runtime.addBinding', { name: '__tvFeed' });
     // YouTube's voice search uses the PC's microphone; allow it up front, since a
     // permission bubble can't be answered with the remote. Only YouTube gets it.
     try {
@@ -967,12 +971,12 @@ module.exports = {
     if (!(await launch())) throw new Error('Chrome or Microsoft Edge is not installed');
   },
 
-  /** Open a tile URL in the kiosk tab. tvMode = use TV user agent. */
-  async open(url, tvMode) {
+  /** Open a tile URL in the kiosk tab. tvMode = use TV user agent. fresh = this exact page, even if the app plays in the background. */
+  async open(url, tvMode, fresh) {
     await connect();
     if (parked) { // an app is playing in the background
       const pp = (await listPages()).find(p => p.id === parked.id);
-      if (pp && siteOf(pp.url) && siteOf(pp.url) === siteOf(url)) { // same app: just come back to it
+      if (pp && siteOf(pp.url) && siteOf(pp.url) === siteOf(url) && !fresh) { // same app: just come back to it
         if (await module.exports.resume()) return;
       }
       await module.exports.stopParked(); // a different app replaces it

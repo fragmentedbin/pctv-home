@@ -151,6 +151,51 @@
     setFocus(items[Math.min(lastMainFocus, items.length - 1)]);
   }
 
+  // ---------- YouTube for you ----------
+  // The recommendations YouTube showed last time it was open here (see lib/yt-feed.js on the server).
+  const vidRow = $('#videos');
+  let videos = [];
+  function thumb(id) {
+    const img = new Image();
+    img.alt = ''; img.referrerPolicy = 'no-referrer';
+    const small = () => { img.onload = img.onerror = null; img.src = `https://i.ytimg.com/vi/${id}/mqdefault.jpg`; };
+    img.onload = () => { if (img.naturalWidth < 200) small(); };   // older videos have no large picture: YouTube sends a grey stub
+    img.onerror = small;
+    img.src = `https://i.ytimg.com/vi/${id}/hq720.jpg`;
+    return img;
+  }
+  function buildVideo(v) {
+    const el = document.createElement('div');
+    el.className = 'tile vid focusable'; el.tabIndex = -1; el.dataset.video = v.id;
+    el.setAttribute('role', 'button'); el.setAttribute('aria-label', [v.title, v.by, v.len].filter(Boolean).join(', '));
+    const card = document.createElement('div'); card.className = 'card'; card.append(thumb(v.id));
+    if (v.len) { const s = document.createElement('span'); s.className = 'len'; s.textContent = v.len; card.append(s); }
+    const label = document.createElement('div'); label.className = 'label'; label.textContent = v.title;
+    el.append(card, label);
+    el.addEventListener('click', () => openVideo(v));
+    return el;
+  }
+  async function loadFeed() {
+    let next = [];
+    try { next = (await (await fetch('/api/feed')).json()).videos || []; } catch { return; }
+    if (JSON.stringify(next) === JSON.stringify(videos)) return;
+    const at = vidRow.contains(focused) ? focused.dataset.video : null;
+    videos = next;
+    vidRow.replaceChildren(...videos.map(buildVideo));
+    $('#feed').hidden = !videos.length;
+    document.body.classList.toggle('has-feed', !!videos.length);
+    if (at) setFocus([...vidRow.children].find(e => e.dataset.video === at) || vidRow.firstChild || row.firstChild);
+  }
+  async function openVideo(v) {
+    const yt = tiles.find(t => t.id === 'youtube');
+    if (yt) showSplash(yt);
+    try {
+      const r = await (await post('/api/feed/open', { id: v.id })).json();
+      if (r.url) location.href = r.url;
+      else if (!r.ok) { $('#splash').hidden = true; toast(r.error); loadFeed(); }
+    } catch { $('#splash').hidden = true; toast('Could not open the video'); }
+  }
+
   // ---------- ambient backdrop + hero ----------
   let bdFront = $('#bdA'), bdBack = $('#bdB'), ambientT = null, heroKey = null;
   function updateAmbient(el) {
@@ -159,7 +204,7 @@
       const i = el.dataset.index;
       const t = i !== undefined ? tiles[+i] : null;
       const L = t ? (look[t.id] || {}) : {};
-      const a = t ? (L.accent || t.accent || t.color) : '#3b4a66';
+      const a = t ? (L.accent || t.accent || t.color) : el.dataset.video ? '#7a1f2e' : '#3b4a66';
       const c = t ? (L.color || t.color) : '#12151c';
       bdBack.style.setProperty('--a', a);
       bdBack.style.setProperty('--c', c);
@@ -170,10 +215,12 @@
 
     const i = el.dataset.index;
     const t = i !== undefined ? tiles[+i] : null;
-    const key = t ? t.id : 'add';
+    const v = videos.find(x => x.id === el.dataset.video);
+    const key = t ? t.id : v ? 'v:' + v.id : 'add';
     if (key === heroKey) return;
     heroKey = key;
     const hero = $('#hero');
+    hero.classList.toggle('on-video', !!v);
     hero.classList.remove('swap'); void hero.offsetWidth; hero.classList.add('swap');
     if (t) {
       $('#heroKicker').textContent = t.builtin ? 'Streaming' : 'Pinned app';
@@ -183,6 +230,11 @@
       if (!t.builtin) meta.push('<i class="sep"></i><span>Press <kbd>Del</kbd> to remove</span>');
       $('#heroMeta').innerHTML = meta.join('');
       $('#heroCta').innerHTML = '<kbd>OK</kbd><span>to open</span><span class="cta-sep"></span><kbd>Hold OK</kbd><span>for options</span>';
+    } else if (v) {
+      $('#heroKicker').textContent = 'YouTube for you';
+      $('#heroTitle').textContent = v.title;
+      $('#heroMeta').textContent = [v.by, v.len].filter(Boolean).join(' · ');
+      $('#heroCta').innerHTML = '<kbd>OK</kbd><span>to watch</span>';
     } else {
       $('#heroKicker').textContent = 'Customize';
       $('#heroTitle').textContent = 'Add an app';
@@ -204,15 +256,15 @@
     focused = el;
     el.classList.add('focused');
     el.focus({ preventScroll: true });
-    if (el.classList.contains('tile')) {
-      row.classList.add('has-focus');
+    const row = el.closest('.row');
+    for (const r of document.querySelectorAll('.row')) r.classList.toggle('has-focus', r === row);
+    if (row) {
       const r = el.getBoundingClientRect(), rr = row.getBoundingClientRect();
       const pad = rr.width * 0.12;
       if (r.right > rr.right - pad) row.scrollLeft += r.right - (rr.right - pad);
       else if (r.left < rr.left + pad) row.scrollLeft -= (rr.left + pad) - r.left;
       updateAmbient(el);
     }
-    if (!el.classList.contains('tile')) row.classList.remove('has-focus');
     if (activeLayer() === $('#main')) lastMainFocus = Math.max(0, layerItems().indexOf(el));
   }
 
@@ -221,9 +273,10 @@
     if (!focused || !items.includes(focused)) return setFocus(items[0]);
     const a = focused.getBoundingClientRect();
     const ax = a.left + a.width / 2, ay = a.top + a.height / 2;
+    const inRow = focused.closest('.row'), sideways = dir === 'ArrowLeft' || dir === 'ArrowRight';
     let best = null, bestScore = Infinity;
     for (const el of items) {
-      if (el === focused) continue;
+      if (el === focused || (sideways && inRow && el.closest('.row') !== inRow)) continue; // ← → stay in the row
       const b = el.getBoundingClientRect();
       const dx = b.left + b.width / 2 - ax, dy = b.top + b.height / 2 - ay;
       const ok = dir === 'ArrowRight' ? dx > 4 : dir === 'ArrowLeft' ? dx < -4 : dir === 'ArrowDown' ? dy > 4 : dy < -4;
@@ -232,8 +285,9 @@
       const score = Math.abs(horiz ? dx : dy) + Math.abs(horiz ? dy : dx) * 2.5;
       if (score < bestScore) { bestScore = score; best = el; }
     }
-    if (!best && (dir === 'ArrowRight' || dir === 'ArrowLeft')) {
+    if (!best && sideways) {
       best = items[items.indexOf(focused) + (dir === 'ArrowRight' ? 1 : -1)];
+      if (inRow && best?.closest('.row') !== inRow) best = null;
     }
     if (best) setFocus(best);
   }
@@ -665,7 +719,8 @@
     const ws = new WebSocket(`ws://${location.host}/ws`);
     ws.onmessage = ev => {
       let m; try { m = JSON.parse(ev.data); } catch { return; }
-      if (m.t === 'tiles') loadTiles(true);
+      if (m.t === 'tiles') { loadTiles(true); loadFeed(); }
+      if (m.t === 'feed') loadFeed();
       if (m.t === 'remotes') setRemotes(m.n);
       if (m.t === 'profiles') renderWho(m);
       if (m.t === 'switching') toast(`Switching to ${m.name}…`);
@@ -674,7 +729,7 @@
       if (m.t === 'update') renderUpdate(m);
       if (m.t === 'nowplaying') renderNowPlaying(m.np);
       if (m.t === 'reload-ui') location.reload();
-      if (m.t === 'incognito') { setIncognito(m.on); loadResume(); }
+      if (m.t === 'incognito') { setIncognito(m.on); loadResume(); loadFeed(); }
       if (m.t === 'hold') { // long-press OK on the phone
         if (movingId) endMove();
         else if (activeLayer() === $('#main') && focusedTile()) openOptions(focusedTile());
@@ -776,5 +831,5 @@
     loadInfo();
   });
 
-  loadTiles(); loadInfo(); connectWs(); loadSaverCfg(); loadResume();
+  loadTiles().then(loadFeed); loadInfo(); connectWs(); loadSaverCfg(); loadResume();
 })();

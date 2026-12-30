@@ -17,6 +17,7 @@ const browser = require('./lib/browser');
 const { noDpad } = require('./lib/dpad-sites');
 const { createSession } = require('./lib/session');
 const { createLock, lockKey } = require('./lib/lock');
+const { createFeed } = require('./lib/yt-feed');
 const { createIptv, COUNTRIES, isCountry, publicHost, UA: IPTV_UA } = require('./lib/iptv');
 const { createEpg, countryGuide } = require('./lib/epg');
 const { createHealth } = require('./lib/iptv-health');
@@ -80,7 +81,7 @@ function createServer(opts) {
   if (!config.profiles.some(p => p.id === config.profile)) config.profile = 'main';
   const profileFile = (id, f) => id === 'main' ? f : path.join('profiles', id, f);
   const browserDir = id => path.join(DATA, profileFile(id, 'browser-profile'));
-  let tiles, prefs, session;   // of the active profile; prefs = Live TV country, last channel, favourites, history, locks
+  let tiles, prefs, session, feed;   // of the active profile; prefs = Live TV country, last channel, favourites, history, locks
   const savePrefs = () => prefs === config ? writeJSON('config.json', config) : writeJSON(profileFile(config.profile, 'prefs.json'), prefs);
   const saveTiles = () => writeJSON(profileFile(config.profile, 'tiles.json'), tiles);
   // built-in apps added in a newer version show up once for existing users (and stay gone if removed)
@@ -90,6 +91,7 @@ function createServer(opts) {
     fs.mkdirSync(path.join(DATA, profileFile(id, '.')), { recursive: true });
     prefs = id === 'main' ? config : readJSON(profileFile(id, 'prefs.json'), {});
     session = createSession(path.join(DATA, profileFile(id, '.')));
+    feed = createFeed(path.join(DATA, profileFile(id, 'youtube.json')));
     const saved = readJSON(profileFile(id, 'tiles.json'), null);
     tiles = (saved || defaults()).map(t => t.builtin ? { ...t, ...(defaults().find(d => d.id === t.id) || {}) } : t);
     const seen = new Set(prefs.knownBuiltins || DEFAULT_TILES.map(d => d.id).filter(x => !NEWEST.includes(x)));
@@ -354,6 +356,30 @@ function createServer(opts) {
     if (!mayOpen(tile.url, req, res)) return;
     try { await browser.open(tile.url, tile.tv); res.json({ ok: true, via: 'cdp' }); }
     catch (e) { res.json({ ok: false, url: tile.url }); } // launcher falls back to location.href
+  });
+
+  // "YouTube for you" on Home: the first recommendations of this profile's own YouTube home. Hidden while
+  // YouTube is locked, removed from Home or in incognito, so titles can't leak around those.
+  const ytTile = () => tiles.find(t => t.id === 'youtube');
+  const feedOn = () => prefs.ytRow !== false;
+  const feedVideos = () => feedOn() && ytTile() && !lockedKey(ytTile().url) && !browser.isIncognito() ? feed.load() : [];
+  const onFeed = (videos, dir) => {
+    if (!feedOn() || dir !== browserDir(config.profile)) return;
+    try { if (feed.save(videos)) broadcast({ t: 'feed' }); } catch (e) { console.warn('[feed]', e.message); }
+  };
+  browser.events.on('feed', onFeed);
+  app.get('/api/feed', auth, (req, res) => res.json({ on: feedOn(), videos: isLocal(req.socket.remoteAddress) ? feedVideos() : [] }));
+  app.post('/api/feed', auth, (req, res) => {
+    prefs.ytRow = !!req.body?.on; savePrefs();
+    if (!prefs.ytRow) feed.clear();
+    broadcast({ t: 'feed' }); res.json({ ok: true, on: feedOn() });
+  });
+  app.post('/api/feed/open', localOnly, async (req, res) => {
+    const v = feedVideos().find(x => x.id === req.body?.id);
+    if (!v) return res.status(404).json({ error: 'That video is no longer in the list' });
+    const url = ytTile().url + '#/watch?v=' + v.id;
+    try { await browser.open(url, true, true); res.json({ ok: true }); }
+    catch { res.json({ ok: false, url }); }
   });
 
   // open any web address without making a shortcut
@@ -823,7 +849,7 @@ function createServer(opts) {
     clearInterval(mediaTimer);
     viewers.clear(); browser.setMirror(null);
     clearInterval(lockTimer);
-    browser.events.off('url', enforceLock);
+    browser.events.off('url', enforceLock); browser.events.off('feed', onFeed);
     clearTimeout(sleepTimer?.t);
     clearInterval(nowTimer);
     clearInterval(sessionTimer);
