@@ -404,3 +404,21 @@ button.primary { background: var(--accent); color: var(--on-primary); font-weigh
 .sys-card .sup-row b, .sys-card .upd-row b { flex: none; max-width: 62%; font-size: 14.5px; } .sys-card .upd-row small { text-align: right; min-width: 0; }
 .sys-card .sys.sup-row { background: var(--surface-3); color: var(--text); --muted: var(--text-3); }
 .sys-group:has(#pinOff[hidden]) #pinSet { grid-column: 1 / -1; }
+
+/* ---------- the main screen fits whatever height the browser leaves (Safari's bars take a lot) ---------- */
+.stage { padding: 10px 0; }
+.stage > .dpad { --s: min(78vw, 32vh, 340px); }                 /* browsers without container units */
+@supports (width: 1cqh) {
+  .stage:has(> .dpad:not([hidden])) { container-type: size; }   /* not while mirroring: its full screen must reach past the stage */
+  .stage > .dpad { --s: min(100cqw, 100cqh, 340px); }           /* as big as the free space, never bigger */
+}
+@media (max-height: 780px) {
+  .bar { height: 46px; } .seg { margin: 4px 0 0; } .seg button { height: 40px; }
+  .controls { gap: 8px; } .round { height: 56px; }
+  .media, .vol { padding: 4px; } .media button, .vol button, .media .play { height: 52px; }
+}
+@media (max-height: 600px) {
+  .pcstat { display: none; } .bar { height: 42px; }
+  .round { height: 46px; } .media button, .vol button, .media .play { height: 44px; } .vol button span { display: none; }
+}
+.pad { min-height: 0; } /* takes what is free, like the D-pad */
