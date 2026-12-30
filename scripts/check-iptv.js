@@ -4,44 +4,10 @@
 // Writes iptv-report.json (why each channel failed) and iptv-working.m3u (only the channels that answered).
 const fs = require('fs');
 const { parseM3U, DEFAULT_SOURCE, UA } = require('../src/server/lib/iptv');
+const { checkChannel } = require('../src/server/lib/iptv-health');
 
 const src = process.argv[2] || DEFAULT_SOURCE;
-const TIMEOUT = 9000, PARALLEL = 12;
-
-const get = async (url, c, extra = {}) => {
-  const headers = { 'user-agent': c.ua || UA, ...extra };
-  if (c.ref) { headers.referer = c.ref; try { headers.origin = new URL(c.ref).origin; } catch {} }
-  return fetch(url, { headers, redirect: 'follow', signal: AbortSignal.timeout(TIMEOUT) });
-};
-const firstUri = (text, base) => {
-  const l = text.split(/\r?\n/).map(x => x.trim()).find(x => x && x[0] !== '#');
-  return l ? new URL(l, base).href : null;
-};
-
-async function check(c) {
-  try {
-    let r = await get(c.url, c);
-    if (!r.ok) return { ok: false, why: 'HTTP ' + r.status };
-    let text = await r.text(), base = r.url || c.url;
-    if (!text.trimStart().startsWith('#EXTM3U')) return { ok: false, why: /^\s*<\?xml|<MPD/i.test(text) ? 'DASH (.mpd), not HLS' : /<html/i.test(text) ? 'web page, not a stream' : 'not an HLS playlist' };
-    if (/#EXT-X-STREAM-INF/.test(text)) {                       // master playlist -> first quality
-      const sub = firstUri(text.split('#EXT-X-STREAM-INF').slice(1).join('#EXT-X-STREAM-INF').replace(/^[^\n]*\n/, ''), base);
-      if (!sub) return { ok: false, why: 'empty master playlist' };
-      r = await get(sub, c);
-      if (!r.ok) return { ok: false, why: 'quality list HTTP ' + r.status };
-      text = await r.text(); base = r.url || sub;
-    }
-    if (/#EXT-X-KEY:.*METHOD=SAMPLE-AES|KEYFORMAT="(com\.widevine|urn:uuid|com\.apple\.streamingkeydelivery)/i.test(text)) return { ok: false, why: 'DRM protected' };
-    const seg = firstUri(text, base);
-    if (!seg) return { ok: false, why: 'no video segments' };
-    const s = await get(seg, c, { range: 'bytes=0-2047' });
-    if (!s.ok && s.status !== 206) return { ok: false, why: 'segment HTTP ' + s.status };
-    const buf = Buffer.from(await s.arrayBuffer());
-    return buf.length ? { ok: true } : { ok: false, why: 'empty segment' };
-  } catch (e) {
-    return { ok: false, why: e.name === 'TimeoutError' || e.name === 'AbortError' ? 'timed out' : 'cannot connect (' + (e.cause?.code || e.message) + ')' };
-  }
-}
+const PARALLEL = 12;
 
 (async () => {
   const text = /^https?:\/\//i.test(src) ? await (await fetch(src, { headers: { 'user-agent': UA } })).text() : fs.readFileSync(src, 'utf8');
@@ -52,7 +18,7 @@ async function check(c) {
   await Promise.all(Array.from({ length: PARALLEL }, async () => {
     while (next < channels.length) {
       const i = next++;
-      results[i] = { ...channels[i], ...(await check(channels[i])) };
+      results[i] = { ...channels[i], ...(await checkChannel(channels[i], { ua: UA })) };
       if (++done % 20 === 0) process.stdout.write(`  ${done}/${channels.length}\r`);
     }
   }));

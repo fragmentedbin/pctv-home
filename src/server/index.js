@@ -16,7 +16,9 @@ const input = require('./lib/input');
 const browser = require('./lib/browser');
 const { noDpad } = require('./lib/dpad-sites');
 const { createSession } = require('./lib/session');
-const { createIptv, COUNTRIES, isCountry } = require('./lib/iptv');
+const { createIptv, COUNTRIES, isCountry, publicHost, UA: IPTV_UA } = require('./lib/iptv');
+const { createEpg, countryGuide } = require('./lib/epg');
+const { createHealth } = require('./lib/iptv-health');
 const createIcons = require('./lib/icons');
 const stats = require('./lib/stats');
 const power = require('./lib/power');
@@ -84,6 +86,9 @@ function createServer(opts) {
     writeJSON('config.json', config);
   }
   const saveTiles = () => writeJSON('tiles.json', tiles);
+  // what belongs to the person watching: Live TV country, last channel, favourites and history
+  const prefs = config;
+  const savePrefs = () => writeJSON('config.json', config);
 
   // ---------- network helpers ----------
   function lanIp() {
@@ -117,32 +122,92 @@ function createServer(opts) {
   app.get('/', (req, res) => res.sendFile(path.join(PUB, 'launcher', 'index.html')));
   app.get('/remote', (req, res) => res.sendFile(path.join(PUB, 'remote', 'index.html')));
   app.get('/panel', localOnly, (req, res) => res.sendFile(path.join(PUB, 'panel', 'index.html')));
+  // ---------- Live TV ----------
   const iptv = createIptv({ dataDir: DATA, getSource: () => config.iptvUrl || '' });
+  const iptvChanged = () => broadcast({ t: 'iptv' });      // open Live TV screens and phones reload their state
+  const epg = createEpg({ dataDir: DATA, allowed: publicHost, ua: IPTV_UA, onUpdate: iptvChanged });
+  const health = createHealth({ dataDir: DATA, allowed: publicHost, ua: IPTV_UA, onUpdate: iptvChanged });
+  const FAVS_MAX = 200, RECENTS_MAX = 20;
   app.get('/iptv', localOnly, (req, res) => res.sendFile(path.join(PUB, 'iptv', 'index.html')));
   app.use('/iptv', localOnly, express.static(path.join(PUB, 'iptv')));
-  const countryOf = q => { const c = String(q || config.iptvCountry || 'id').toLowerCase(); return isCountry(c) ? c : 'id'; };
-  app.get('/api/iptv/countries', localOnly, (req, res) => res.json(COUNTRIES));
-  app.get('/api/iptv/channels', localOnly, async (req, res) => {
+  const countryOf = q => { const c = String(q || prefs.iptvCountry || 'id').toLowerCase(); return isCountry(c) ? c : 'id'; };
+  const listKey = code => config.iptvUrl ? 'custom' : code;
+  const favs = () => prefs.iptvFavs || [], recents = () => prefs.iptvRecents || [];
+  const iptvState = channels => ({ favs: favs(), recents: recents(), checking: health.checking(),
+    dead: [...new Set([...channels, ...favs(), ...recents()].map(c => c.url))].filter(health.isDead) });
+  /** A channel by its address: from a playlist, or one already saved (favourites can be from any country). */
+  async function findChannel(url, code) {
+    const saved = [...favs(), ...recents()].find(c => c.url === url);
+    if (saved) return saved;
+    const c = (await iptv.channels(false, code)).channels.find(x => x.url === url);
+    if (!c) return null;
+    const { id, ...rest } = c;
+    return { ...rest, ...(!config.iptvUrl && { country: code }) };
+  }
+  app.get('/api/iptv/countries', auth, (req, res) => res.json(COUNTRIES));
+  app.get('/api/iptv/channels', auth, async (req, res) => {
     const code = countryOf(req.query.country);
-    res.json({ ...(await iptv.channels(req.query.refresh === '1', code)), last: config.iptvLast || '', country: code,
+    const r = await iptv.channels(req.query.refresh === '1', code);
+    if (!r.error && !opts.noChannelCheck) health.refresh(listKey(code), r.channels);
+    res.json({ ...r, ...iptvState(r.channels), last: prefs.iptvLast || '', country: code,
       countryName: COUNTRIES.find(c => c.code === code).name, custom: !!config.iptvUrl });
+  });
+  app.get('/api/iptv/state', auth, async (req, res) => res.json(iptvState((await iptv.channels(false, countryOf(req.query.country))).channels)));
+  app.get('/api/iptv/guide', auth, async (req, res) => {
+    const code = countryOf(req.query.country);
+    const r = await iptv.channels(false, code);
+    res.json(epg.get(listKey(code), config.iptvUrl ? r.guide || '' : countryGuide(code), r.channels));
   });
   app.post('/api/iptv/country', localOnly, (req, res) => {
     const c = String(req.body?.code || '').toLowerCase();
     if (!isCountry(c)) return res.status(400).json({ error: 'unknown country' });
-    config.iptvCountry = c; writeJSON('config.json', config);
+    prefs.iptvCountry = c; savePrefs();
     res.json({ ok: true });
   });
+  app.post('/api/iptv/fav', auth, async (req, res) => {
+    const url = String(req.body?.url || ''), on = !!req.body?.on;
+    const rest = favs().filter(c => c.url !== url);
+    if (on) {
+      const c = await findChannel(url, countryOf(req.body?.country));
+      if (!c) return res.status(404).json({ error: 'unknown channel' });
+      if (rest.length >= FAVS_MAX) return res.status(400).json({ error: 'Too many favourites' });
+      rest.push(c);
+    }
+    prefs.iptvFavs = rest; savePrefs(); iptvChanged();
+    res.json({ ok: true, favs: rest });
+  });
   // the channel being watched (and its country), so Live TV reopens on it next time
-  app.post('/api/iptv/last', localOnly, (req, res) => {
+  app.post('/api/iptv/last', localOnly, async (req, res) => {
     const u = String(req.body?.url || '');
     if (!/^https?:\/\/\S{1,2000}$/i.test(u)) return res.status(400).json({ error: 'bad url' });
     const c = String(req.body?.country || '').toLowerCase();
-    if (config.iptvLast !== u || (isCountry(c) && config.iptvCountry !== c)) {
-      config.iptvLast = u; if (isCountry(c)) config.iptvCountry = c;
-      writeJSON('config.json', config);
-    }
+    prefs.iptvLast = u; if (isCountry(c)) prefs.iptvCountry = c;
+    savePrefs();
+    const known = await findChannel(u, countryOf(c));
+    if (known && !browser.isIncognito()) { prefs.iptvRecents = [known, ...recents().filter(x => x.url !== u)].slice(0, RECENTS_MAX); savePrefs(); }
+    iptvChanged();
     res.json({ ok: true });
+  });
+  // the player reports whether a channel started, so dead ones move out of the way
+  app.post('/api/iptv/result', localOnly, async (req, res) => {
+    const u = String(req.body?.url || '');
+    if (!(await findChannel(u, countryOf(req.body?.country)))) return res.status(404).json({ error: 'unknown channel' });
+    if (health.report(u, !!req.body?.ok)) iptvChanged();
+    res.json({ ok: true });
+  });
+  // the phone picked a channel: tell the open Live TV screen, or open Live TV on it
+  app.post('/api/iptv/play', auth, async (req, res) => {
+    const code = countryOf(req.body?.country), c = await findChannel(String(req.body?.url || ''), code);
+    if (!c) return res.status(404).json({ error: 'unknown channel' });
+    if (displayIsOff) wakeDisplay();
+    let at = ''; try { at = new URL(await browser.currentUrl()).pathname; } catch {}
+    if (at === '/iptv') broadcast({ t: 'iptv-tune', channel: c });
+    else {
+      prefs.iptvLast = c.url; if (c.country) prefs.iptvCountry = c.country;
+      savePrefs();
+      try { await browser.open(local('/iptv')); } catch { return res.status(503).json({ error: 'TV Home is not open' }); }
+    }
+    res.json({ ok: true, name: c.name });
   });
   app.get('/api/iptv/stream', localOnly, iptv.stream);
   // a custom playlist (M3U address); an empty value goes back to the built-in default
@@ -344,7 +409,9 @@ function createServer(opts) {
         case 'back': doBack(); break;
         case 'hold': // long-press OK: options menu on TV Home, a normal OK anywhere else
           browser.currentUrl().then(u => {
-            if (u && new URL(u).origin + new URL(u).pathname === `http://localhost:${PORT}/`) broadcast({ t: 'hold' });
+            const at = u && new URL(u).origin === `http://localhost:${PORT}` ? new URL(u).pathname : '';
+            if (at === '/') broadcast({ t: 'hold' });
+            else if (at === '/iptv') broadcast({ t: 'iptv-hold' });   // Live TV: add to / remove from favourites
             else navKey('enter');
           }, () => navKey('enter'));
           break;
@@ -577,7 +644,7 @@ function createServer(opts) {
     clearInterval(mediaTimer);
     clearInterval(nowTimer);
     clearInterval(sessionTimer);
-    input.stop(); stats.stop();
+    input.stop(); stats.stop(); health.stop();
     for (const c of wss.clients) try { c.terminate(); } catch {}
     try { server.close(); } catch {}
   }

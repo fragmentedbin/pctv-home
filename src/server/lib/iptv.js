@@ -27,6 +27,9 @@ const MAX_AGE = 6 * 3600 * 1000;
 const MAX_CHANNELS = 2000;
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36';
 
+/** The programme guide address a playlist names in its first line, if any. */
+const guideOf = text => ((String(text || '').split(/\r?\n/, 1)[0].match(/(?:x-tvg-url|url-tvg)="([^"]+)"/i) || [])[1] || '').split(',')[0].trim();
+
 /** Parse M3U text into [{ id, name, group, logo, url }]. Only http(s) streams are kept. */
 function parseM3U(text) {
   const out = [];
@@ -50,7 +53,7 @@ function parseM3U(text) {
         seen.add(line);
         out.push({ id: String(out.length), name: meta.name.slice(0, 80), group: (meta.group || 'Other').slice(0, 40),
           logo: /^https?:\/\//i.test(meta.logo) ? meta.logo : '', url: line,
-          ...(/^https?:\/\//i.test(meta.ref || '') && { ref: meta.ref.slice(0, 500) }), ...(meta.ua && { ua: meta.ua.slice(0, 300) }) });
+          ...(/^https?:\/\//i.test(meta.ref || '') && { ref: meta.ref.slice(0, 500) }), ...(meta.tvgId && { tvgId: meta.tvgId.slice(0, 80) }), ...(meta.ua && { ua: meta.ua.slice(0, 300) }) });
         if (out.length >= MAX_CHANNELS) break;
       }
       meta = null;
@@ -110,7 +113,8 @@ function createIptv({ dataDir, getSource }) {
     try {
       const r = await fetch(source, { signal: ctl.signal, headers: { 'user-agent': UA }, redirect: 'follow' });
       if (!r.ok) throw new Error('HTTP ' + r.status);
-      return parseM3U(await r.text());
+      const text = await r.text(), g = guideOf(text);
+      return { channels: parseM3U(text), guide: /^https?:\/\//i.test(g) ? g : '' };
     } finally { clearTimeout(timer); }
   }
 
@@ -123,9 +127,9 @@ function createIptv({ dataDir, getSource }) {
     if (m) mem.set(key, m);
     if (m && m.source === source && Date.now() - m.fetchedAt < MAX_AGE && !force) return m;
     try {
-      const channels = await download(source);
+      const { channels, guide } = await download(source);
       if (!channels.length) throw new Error('empty playlist');
-      m = { source, fetchedAt: Date.now(), channels };
+      m = { source, fetchedAt: Date.now(), channels, ...(guide && { guide }) };
       mem.set(key, m);
       try { fs.writeFileSync(cacheFile(key), JSON.stringify(m)); } catch {}
       return m;
@@ -180,4 +184,4 @@ function createIptv({ dataDir, getSource }) {
   return { channels, stream, parseM3U, DEFAULT_SOURCE };
 }
 
-module.exports = { createIptv, parseM3U, rewriteHls, DEFAULT_SOURCE, COUNTRIES, isCountry, isPrivateIp, UA };
+module.exports = { publicHost, guideOf, createIptv, parseM3U, rewriteHls, DEFAULT_SOURCE, COUNTRIES, isCountry, isPrivateIp, UA };

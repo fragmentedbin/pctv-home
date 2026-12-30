@@ -17,7 +17,7 @@
       <nav id="groups" aria-label="Categories"></nav>
       <section id="grid" aria-label="Channels"></section>
     </div>
-    <footer class="hint"><kbd>↑↓←→</kbd> move <kbd>OK</kbd> watch <kbd>Back</kbd> home</footer>
+    <footer class="hint"><kbd>↑↓←→</kbd> move <kbd>OK</kbd> watch <kbd>Hold OK</kbd> favourite <kbd>Back</kbd> home</footer>
     <div id="state" hidden></div>
     <div id="picker" hidden>
       <h2>Choose a country</h2>
@@ -27,10 +27,14 @@
 
   <div id="player" hidden>
     <video id="video" playsinline></video>
-    <div id="banner" class="banner"><span class="num" id="bNum"></span><img id="bLogo" alt=""><div><b id="bName"></b><small id="bGroup"></small></div></div>
+    <div id="banner" class="banner"><span class="num" id="bNum"></span><img id="bLogo" alt=""><div class="bText"><b id="bName"></b><small id="bGroup"></small>
+      <div class="prog" id="bProg" hidden><span id="bStart"></span><i><u id="bBar"></u></i><span id="bEnd"></span></div>
+      <div class="next" id="bNext"></div></div></div>
     <div id="msg" class="msg" hidden></div>
     <aside id="drawer" hidden><div id="drawerList"></div></aside>
   </div>
+
+  <div id="toast" role="status"></div>
 
   <script src="/iptv/hls.min.js"></script>
   <script src="/iptv/iptv.js"></script>

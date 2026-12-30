@@ -14,8 +14,9 @@
   let custom = false;      // a custom playlist replaces the country lists
   let countries = [];
   let channels = [];       // everything in the current playlist
-  let groups = [];         // ['All', ...]
-  let groupIdx = 0;
+  let groups = [];         // side column: { kind: 'fav' | 'recent' | 'all' | 'cat' | 'dead', label }
+  let favs = [], recents = [], hidden = new Set(), guide = {};   // from the server; hidden = channels known not to work
+  let groupIdx = 0, allIdx = 0;
   let list = [];           // channels of the selected group
   let zone = 'grid';       // 'side' | 'grid'
   let gridIdx = 0, sideIdx = 0;
@@ -34,6 +35,49 @@
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const groupOf = g => { const x = String(g || '').split(';')[0].trim(); return !x || /^undefined$/i.test(x) ? 'Other' : x; };
 
+  const isFav = c => !!c && favs.some(f => f.url === c.url);
+  const alive = () => channels.filter(c => !hidden.has(c.url));
+  // saved channels can come from another country's list; the ones in this list keep their number
+  const saved = l => l.map(f => channels.find(c => c.url === f.url) || { ...f, n: '', g: groupOf(f.group) });
+  const inGroup = g => g.kind === 'fav' ? saved(favs) : g.kind === 'recent' ? saved(recents) : g.kind === 'dead' ? channels.filter(c => hidden.has(c.url))
+    : g.kind === 'cat' ? alive().filter(c => c.g === g.label) : alive();
+  function buildGroups() {
+    const live = alive(), dead = channels.length - live.length;
+    const names = [...new Set(live.map(c => c.g))].sort((a, b) => a === 'Other' ? 1 : b === 'Other' ? -1 : a.localeCompare(b));
+    groups = [...(favs.length ? [{ kind: 'fav', label: '★ Favourites' }] : []), ...(recents.length ? [{ kind: 'recent', label: 'Recent' }] : []),
+      { kind: 'all', label: 'All' }, ...names.map(label => ({ kind: 'cat', label })), ...(dead ? [{ kind: 'dead', label: 'Not working (' + dead + ')' }] : [])];
+    allIdx = groups.findIndex(g => g.kind === 'all');
+    baseCount = (custom ? 'Custom playlist' : country.name) + ' · ' + live.length + ' channels' + stateNote;
+  }
+  let stateNote = '';
+  function takeState(d) {
+    favs = d.favs || []; recents = d.recents || []; hidden = new Set(d.dead || []);
+    stateNote = (d.stale ? ' · offline copy' : '') + (d.checking ? ' · checking channels…' : '');
+  }
+
+  // ---------- programme guide ----------
+  let guideT = null;
+  const clock = ms => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const upcoming = c => ((c && guide[c.url]) || []).filter(p => p.e > Date.now());
+  const nowOn = c => { const p = upcoming(c)[0]; return p && p.s <= Date.now() ? p : null; };
+  async function loadGuide() {
+    clearTimeout(guideT);
+    const code = country.code;
+    let again = 10 * 60000;
+    try {
+      const g = await (await fetch('/api/iptv/guide?country=' + code)).json();
+      if (code !== country.code) return;
+      guide = g.guide || {}; if (g.loading) again = 15000;
+    } catch {}
+    paintNow();
+    guideT = setTimeout(loadGuide, again);
+  }
+  // only the "now on" lines change, so the focus and scroll position stay
+  function paintNow() {
+    document.querySelectorAll('#grid .ch').forEach(el => { const p = nowOn(list[+el.dataset.i]); el.querySelector('.on').textContent = p ? p.t : ''; });
+    document.querySelectorAll('#drawerList .dr').forEach((el, i) => { const p = nowOn(list[i]); el.querySelector('.on').textContent = p ? p.t : ''; });
+  }
+
   // ---------- load ----------
   // browseOnly: the user picked a country, so show its channels instead of starting playback
   async function load(refresh, code, browseOnly) {
@@ -46,14 +90,14 @@
     if (data.country) country = { code: data.country, name: data.countryName || data.country };
     custom = !!data.custom;
     channels = (data.channels || []).map((c, i) => ({ ...c, n: i + 1, g: groupOf(c.group) }));
-    dead.clear();
+    dead.clear(); guide = {};
+    takeState(data);
     showState('');
-    const names = [...new Set(channels.map(c => c.g))].sort((a, b) => a === 'Other' ? 1 : b === 'Other' ? -1 : a.localeCompare(b));
-    groups = ['All', ...names];
-    baseCount = (custom ? 'Custom playlist' : country.name) + ' · ' + channels.length + ' channels' + (data.stale ? ' · offline copy' : '');
+    buildGroups();
     $('#count').textContent = baseCount;
     renderSide();
-    selectGroup(0);
+    selectGroup(allIdx);
+    if (channels.length) loadGuide();
     if (!channels.length) {                      // nothing to show: say why, and keep the country chip reachable
       $('#grid').innerHTML = `<div class="empty">No channels for ${esc(custom ? 'this playlist' : country.name)}${data.error ? '<small>Could not download the list (' + esc(data.error) + ')</small>' : ''}<small>${custom ? 'Press OK to try again' : 'Choose another country on the left, or press OK on any group to try again'}</small></div>`;
       return focusSide(0);
@@ -62,7 +106,9 @@
     const lastCh = last && channels.find(c => c.url === last);
     if (browseOnly || (last && !lastCh)) return focusGrid(0);   // another country than the last channel's: just browse
     // reopen on the last channel; the very first time, start on a random one. Back shows the categories.
-    const first = lastCh || channels[Math.floor(Math.random() * channels.length)];
+    const pool = alive().length ? alive() : channels;
+    const first = lastCh || pool[Math.floor(Math.random() * pool.length)];
+    if (hidden.has(first.url) && list.indexOf(first) < 0) selectGroup(groups.length - 1);   // the last channel is marked as not working: still try it
     focusGrid(Math.max(0, list.indexOf(first)));
     if (!lastCh) autoRetry = 6;
     openPlayer(first);
@@ -81,14 +127,15 @@
     const q = sc.querySelector('input'); q.value = query;
     q.addEventListener('input', () => { clearTimeout(searchT); searchT = setTimeout(() => runSearch(q.value), 120); });
     groups.forEach((g, i) => {
-      const d = document.createElement('div'); d.className = 'grp'; d.textContent = g; d.dataset.i = i; nav.appendChild(d);
+      const d = document.createElement('div'); d.className = 'grp k-' + g.kind; d.textContent = g.label; d.dataset.i = i; nav.appendChild(d);
     });
   }
+  let shown = {};          // the group on screen (its position changes when favourites or dead channels do)
   function selectGroup(i) {
-    groupIdx = i;
+    groupIdx = i; shown = groups[i];
     query = ''; const q = $('#q'); if (q) q.value = '';
     $('#count').textContent = baseCount;
-    list = i === 0 ? channels : channels.filter(c => c.g === groups[i]);
+    list = inGroup(groups[i]);
     document.querySelectorAll('.grp[data-i]').forEach(el => el.classList.toggle('on', +el.dataset.i === i));
     renderGrid();
   }
@@ -99,13 +146,14 @@
     const frag = document.createDocumentFragment();
     list.slice(0, 800).forEach((c, k) => {
       const d = document.createElement('div'); d.className = 'ch'; d.dataset.i = k;
-      d.innerHTML = `<span class="n">${c.n}</span>${c.logo ? `<img src="${esc(c.logo)}" alt="" loading="lazy">` : ''}<span class="nm">${esc(c.name)}</span>`;
+      d.innerHTML = `<span class="n">${c.n}</span>${c.logo ? `<img src="${esc(c.logo)}" alt="" loading="lazy">` : ''}<span class="nm">${esc(c.name)}</span><span class="on"></span>${isFav(c) ? '<span class="fav">★</span>' : ''}`;
       const img = d.querySelector('img');
       if (img) img.onerror = () => { img.replaceWith(initials(c.name)); };
       else d.insertBefore(initials(c.name), d.querySelector('.nm'));
       frag.appendChild(d);
     });
     grid.appendChild(frag);
+    paintNow();
   }
 
   // ---------- search ----------
@@ -116,7 +164,7 @@
     query = text.trim();
     if (!query) { selectGroup(groupIdx); return; }
     const words = norm(query).split(/\s+/).filter(Boolean);
-    const hits = channels.filter(c => { const hay = norm(c.name + ' ' + c.g); return words.every(w => hay.includes(w)); });
+    const hits = alive().filter(c => { const hay = norm(c.name + ' ' + c.g); return words.every(w => hay.includes(w)); });
     const first = norm(query);
     hits.sort((a, b) => (norm(b.name).startsWith(first) - norm(a.name).startsWith(first)) || (a.n - b.n));
     list = hits;
@@ -196,9 +244,20 @@
 
   // ---------- player ----------
   const video = $('#video');
-  function banner(c) {
-    $('#bNum').textContent = c.n; $('#bLogo').src = c.logo || ''; $('#bName').textContent = c.name; $('#bGroup').textContent = c.g;
-    const b = $('#banner'); b.classList.add('show'); clearTimeout(bannerTimer); bannerTimer = setTimeout(() => b.classList.remove('show'), 3500);
+  function banner(c, more) {
+    $('#bNum').textContent = c.n || '★'; $('#bLogo').src = c.logo || ''; $('#bName').textContent = (isFav(c) ? '★ ' : '') + c.name;
+    const p = nowOn(c), next = upcoming(c).filter(x => x !== p);
+    $('#bGroup').textContent = p ? p.t : c.g;
+    $('#bProg').hidden = !p;
+    if (p) {
+      $('#bStart').textContent = clock(p.s); $('#bEnd').textContent = clock(p.e);
+      $('#bBar').style.width = Math.max(0, Math.min(100, 100 * (Date.now() - p.s) / (p.e - p.s))) + '%';
+    }
+    // ▶ also lists what is on later
+    const box = $('#bNext'), show = next.slice(0, more ? 6 : 1);
+    box.innerHTML = show.map(x => `<div><i>${clock(x.s)}</i>${esc(x.t)}</div>`).join('') || (more && !p ? '<div>No programme information for this channel</div>' : '');
+    const b = $('#banner'); b.classList.toggle('more', !!more); b.classList.add('show');
+    clearTimeout(bannerTimer); bannerTimer = setTimeout(() => b.classList.remove('show'), more ? 9000 : 4500);
   }
   function message(html) { const m = $('#msg'); m.innerHTML = html || ''; m.hidden = !html; }
   function stop() {
@@ -211,11 +270,12 @@
     const id = tuneId; cur = c;
     $('#player').hidden = false; banner(c);
     message('<div class="spin"></div>');
-    let retries = 0, recovered = false;
+    let retries = 0, recovered = false, started = false;
     const ok = () => id === tuneId;
     const fail = why => {
       if (!ok()) return;
       clearTimeout(loadTimer); dead.add(c.url);
+      if (navigator.onLine) post('/api/iptv/result', { url: c.url, ok: false, country: c.country || country.code });
       if (autoRetry > 0) return randomOther(c);
       if (skip && skip.left-- > 0) { message(`<div class="spin"></div><small>${esc(c.name)} isn't available, trying the next one…</small>`); return setTimeout(() => level === 1 && cur === c && step(skip ? skip.dir : 1, true), 500); }
       message(`<div>This channel isn't available right now</div><small>${why ? esc(why) + ' · ' : ''}Press ▲ or ▼ to try another channel</small>`);
@@ -224,7 +284,10 @@
       if (!ok()) return;
       clearTimeout(loadTimer); message(''); autoRetry = 0; skip = null; dead.delete(c.url);
       store.set('iptv.last', c.url);
-      post('/api/iptv/last', { url: c.url, country: custom ? '' : country.code });
+      if (started) return;                       // also fires after every pause or stall
+      started = true;
+      post('/api/iptv/last', { url: c.url, country: custom ? '' : c.country || country.code });
+      post('/api/iptv/result', { url: c.url, ok: true, country: c.country || country.code });
     };
     video.onerror = () => fail('playback error');
     loadTimer = setTimeout(() => ok() && (autoRetry > 0 || skip ? fail('no answer') : message('<div class="spin"></div><small>Still trying to connect…</small>')), 8000);
@@ -242,7 +305,7 @@
   }
   function randomOther(bad) {
     autoRetry--;
-    const pool = channels.filter(c => c.url !== bad.url && !dead.has(c.url));
+    const pool = alive().filter(c => c.url !== bad.url && !dead.has(c.url));
     setTimeout(() => level === 1 && cur === bad && pool.length && tune(pool[Math.floor(Math.random() * pool.length)]), 600);
   }
   function openPlayer(c) {
@@ -251,6 +314,7 @@
   }
   function closePlayer() {
     stop(); message(''); $('#player').hidden = true; $('#drawer').hidden = true; level = 0; skip = null;
+    if (stale) { stale = false; const i = groups.findIndex(g => g.kind === shown.kind && (g.kind !== 'cat' || g.label === shown.label)); renderSide(); selectGroup(i < 0 ? allIdx : i); }
     const at = cur ? list.findIndex(c => c.url === cur.url) : -1;
     focusGrid(at >= 0 ? at : gridIdx);
   }
@@ -273,9 +337,9 @@
     const box = $('#drawerList'); box.replaceChildren();
     list.forEach(c => {
       const d = document.createElement('div'); d.className = 'dr' + (cur && c.url === cur.url ? ' cur' : '');
-      d.innerHTML = `<span class="n">${c.n}</span><span class="t">${esc(c.name)}</span>`; box.appendChild(d);
+      d.innerHTML = `<span class="n">${c.n}</span><span class="t">${isFav(c) ? '★ ' : ''}${esc(c.name)}<small class="on"></small></span>`; box.appendChild(d);
     });
-    $('#drawer').hidden = false;
+    $('#drawer').hidden = false; paintNow();
     const at = list.findIndex(c => cur && c.url === cur.url);
     focusDrawer(at >= 0 ? at : 0);
   }
@@ -284,6 +348,63 @@
     drawerIdx = Math.max(0, Math.min(items.length - 1, i)); setFocused(items[drawerIdx]);
   }
   function closeDrawer() { $('#drawer').hidden = true; level = 1; }
+
+  // ---------- favourites + live updates ----------
+  let toastT = null;
+  function toast(text) { const t = $('#toast'); t.textContent = text; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 2400); }
+  // Hold OK on the phone, or F on a keyboard: the channel being watched, or the highlighted one
+  async function toggleFav() {
+    if (pickerOpen || searching) return;
+    const c = level === 1 ? cur : level === 2 ? list[drawerIdx] : zone === 'grid' ? list[gridIdx] : null;
+    if (!c) return;
+    const on = !isFav(c);
+    const r = await post('/api/iptv/fav', { url: c.url, on, country: c.country || country.code });
+    if (!r || !r.ok) return toast('Could not save the favourite');
+    favs = (await r.json()).favs; refreshLists();
+    toast(on ? '★ Added to favourites' : 'Removed from favourites');
+  }
+  // favourites, history or dead channels changed: redraw, keeping the place the person is at
+  function refreshLists() {
+    if (!groups.length) return;
+    const g = shown, was = gridIdx, ch = list[gridIdx], at = zone === 'side' ? sideIdx - sideOff() : -1;
+    const sideG = at >= 0 ? groups[at] : null, find = x => x ? groups.findIndex(y => y.kind === x.kind && (x.kind !== 'cat' || y.label === x.label)) : -1;
+    buildGroups();
+    // while watching (or typing a search) the channel order must not jump under the ▲▼ keys
+    if (level > 0 || searching || query) { if (level > 0) { stale = true; paintStars(); } return; }
+    renderSide();
+    const i = find(g); selectGroup(i < 0 ? allIdx : i);
+    if (zone === 'side') { const s = sideG ? find(sideG) : -1; focusSide(sideG ? (s < 0 ? allIdx : s) + sideOff() : sideIdx); }
+    else if (list.length) { const k = ch ? list.findIndex(c => c.url === ch.url) : 0; focusGrid(k < 0 ? was : k); }
+    else focusSide(allIdx + sideOff());
+  }
+  let stale = false;
+  function paintStars() { if (cur && $('#banner').classList.contains('show')) banner(cur); }
+  async function pullState() {
+    try { takeState(await (await fetch('/api/iptv/state?country=' + country.code)).json()); refreshLists(); } catch {}
+    if (!Object.keys(guide).length) loadGuide();
+  }
+  async function tuneFromPhone(c) {
+    autoRetry = 0; skip = null;
+    if (pickerOpen) closePicker(); if (searching) closeSearch();
+    let hit = channels.find(x => x.url === c.url);
+    if (!hit) hit = { ...c, n: '', g: groupOf(c.group) };
+    if (!list.some(x => x.url === hit.url)) { const i = groups.findIndex(g => inGroup(g).some(x => x.url === hit.url)); if (i >= 0 && level === 0) selectGroup(i); }
+    if (level === 2) { $('#drawer').hidden = true; history.back(); }
+    openPlayer(hit);
+  }
+  let boot = null;
+  function connectWs() {
+    const ws = new WebSocket(`ws://${location.host}/ws`);
+    ws.onmessage = ev => {
+      let m; try { m = JSON.parse(ev.data); } catch { return; }
+      if (m.t === 'iptv') pullState();
+      else if (m.t === 'iptv-hold') toggleFav();
+      else if (m.t === 'iptv-tune' && m.channel) tuneFromPhone(m.channel);
+      else if (m.t === 'reload-ui') location.reload();
+      else if (m.t === 'hello') { if (boot && boot !== m.boot) location.reload(); boot = m.boot; }
+    };
+    ws.onclose = () => setTimeout(connectWs, 2000);
+  }
 
   // Back (phone remote, mouse "back" or the browser's own) peels one layer off.
   window.addEventListener('popstate', e => {
@@ -304,6 +425,7 @@
       else if (k === 'ArrowUp') e.preventDefault();
       return;
     }
+    if (k === 'f' || k === 'F' || k === 'ContextMenu') { e.preventDefault(); return toggleFav(); }
     if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter', ' ', 'Escape', 'Backspace', 'PageUp', 'PageDown'].includes(k)) return;
     e.preventDefault();
     if (k === 'Escape' || k === 'Backspace') return goBack();
@@ -329,7 +451,7 @@
       if (k === 'ArrowUp' || k === 'PageUp') step(1);
       else if (k === 'ArrowDown' || k === 'PageDown') step(-1);
       else if (k === 'Enter' || k === ' ' || k === 'ArrowLeft') openDrawer();
-      else if (k === 'ArrowRight') banner(cur);
+      else if (k === 'ArrowRight') banner(cur, true);
       return;
     }
     if (zone === 'side') {
@@ -352,5 +474,5 @@
     else if (k === 'Enter' || k === ' ') { const c = list[gridIdx]; if (c) openPlayer(c); }
   });
 
-  load(false);
+  load(false); connectWs();
 })();

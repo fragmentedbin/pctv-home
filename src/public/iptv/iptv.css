@@ -79,3 +79,19 @@ kbd { display:inline-flex; align-items:center; justify-content:center; min-width
 .ct.now { border-color: rgba(45,212,191,.45); }
 .ct.focused { transform: scale(1.05); border-color: var(--brand); background: var(--surface-2); color: var(--text); box-shadow: 0 0 0 3px rgba(45,212,191,.35), 0 14px 30px rgba(0,0,0,.5); }
 [hidden] { display:none !important; }
+
+/* favourites, programme guide */
+.ch .fav { position:absolute; top:.7vh; right:1vh; color:#fbbf24; font-size: clamp(13px,2vh,22px); }
+.ch .on { max-width:100%; font-size: clamp(10px,1.45vh,16px); color:var(--brand); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.ch .on:empty, .dr .on:empty { display:none; }
+.grp.k-fav { color:#fbbf24; } .grp.k-dead { color:var(--text-3); margin-top:1.4vh; }
+.grp.k-fav.focused, .grp.k-dead.focused { color:#032a26; }
+.dr .t { min-width:0; } .dr .on { display:block; font-size:.68em; font-weight:400; color:var(--text-3); overflow:hidden; text-overflow:ellipsis; } .dr.focused .on { color: rgba(3,42,38,.75); }
+.banner { max-width: 70vw; } .banner .bText { min-width: clamp(200px,24vw,460px); }
+.banner .prog { display:flex; align-items:center; gap:1vh; margin-top:.8vh; color:var(--text-3); font-size: clamp(11px,1.7vh,18px); }
+.banner .prog i { flex:1; height:4px; border-radius:2px; background: rgba(255,255,255,.16); overflow:hidden; } .banner .prog u { display:block; height:100%; background: var(--brand); }
+.banner .next { margin-top:.6vh; color:var(--text-2); font-size: clamp(12px,1.8vh,19px); line-height:1.7; } .banner .next:empty { display:none; }
+.banner .next div { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; } .banner .next i { font-style:normal; color:var(--brand); margin-right:1.2vh; font-variant-numeric: tabular-nums; }
+.banner.more { align-items:flex-start; }
+#toast { position:fixed; z-index:30; left:50%; bottom:7vh; transform: translate(-50%,16px); padding:1.4vh 2.6vh; border-radius:999px; background: var(--surface-2); border:1px solid rgba(255,255,255,.12);
+  font-size: clamp(14px,2.2vh,24px); opacity:0; transition: opacity .2s, transform .2s; pointer-events:none; } #toast.show { opacity:1; transform: translate(-50%,0); }
