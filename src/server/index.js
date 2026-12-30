@@ -16,6 +16,7 @@ const input = require('./lib/input');
 const browser = require('./lib/browser');
 const { noDpad } = require('./lib/dpad-sites');
 const { createSession } = require('./lib/session');
+const { createIptv, COUNTRIES, isCountry } = require('./lib/iptv');
 const createIcons = require('./lib/icons');
 const stats = require('./lib/stats');
 const power = require('./lib/power');
@@ -27,6 +28,7 @@ const DEFAULT_TILES = [
   { id: 'youtube', name: 'YouTube', url: 'https://www.youtube.com/tv?env_enableMediaStreams=true', color: '#1c1c1f', accent: '#ff0033', tv: true, builtin: true },
   { id: 'netflix', name: 'Netflix', url: 'https://www.netflix.com/browse', color: '#0b0b0b', accent: '#e50914', builtin: true },
   { id: 'disney', name: 'Disney+', url: 'https://www.disneyplus.com/', color: '#0a1446', accent: '#1f80e0', builtin: true },
+  { id: 'iptv', name: 'Live TV', url: '/iptv', color: '#06222a', accent: '#14b8a6', icon: '/brand/livetv.svg', builtin: true },
   { id: 'vidio', name: 'Vidio', url: 'https://www.vidio.com/', color: '#1d0a0d', accent: '#ee2b3b', builtin: true },
 ];
 
@@ -63,8 +65,24 @@ function createServer(opts) {
   const config = readJSON('config.json', {});
   if (!config.token) { config.token = crypto.randomBytes(9).toString('base64url'); writeJSON('config.json', config); }
 
-  let tiles = readJSON('tiles.json', null) || structuredClone(DEFAULT_TILES);
-  tiles = tiles.map(t => t.builtin ? { ...t, ...(DEFAULT_TILES.find(d => d.id === t.id) || {}) } : t);
+  // built-in apps that live on this server get the real port in their address
+  const local = u => (u && u[0] === '/') ? `http://localhost:${PORT}${u}` : u;
+  const defaults = () => structuredClone(DEFAULT_TILES).map(t => ({ ...t, url: local(t.url), ...(t.icon && { icon: local(t.icon) }) }));
+  let tiles = readJSON('tiles.json', null) || defaults();
+  tiles = tiles.map(t => t.builtin ? { ...t, ...(defaults().find(d => d.id === t.id) || {}) } : t);
+  // built-in apps added in a newer version show up once for existing users (and stay gone if removed)
+  const NEWEST = ['iptv']; // apps added in this version; older ones the user may have removed on purpose
+  {
+    const seen = new Set(config.knownBuiltins || DEFAULT_TILES.map(d => d.id).filter(id => !NEWEST.includes(id)));
+    const fresh = defaults().filter(d => !seen.has(d.id) && !tiles.some(t => t.id === d.id));
+    if (fresh.length) {
+      const at = tiles.findIndex(t => t.id === 'netflix');
+      tiles.splice(at >= 0 ? at + 1 : tiles.length, 0, ...fresh);
+      writeJSON('tiles.json', tiles); // saved now: the app restarts on code changes in dev, and "seen" must never get ahead of the file
+    }
+    config.knownBuiltins = DEFAULT_TILES.map(d => d.id);
+    writeJSON('config.json', config);
+  }
   const saveTiles = () => writeJSON('tiles.json', tiles);
 
   // ---------- network helpers ----------
@@ -99,6 +117,43 @@ function createServer(opts) {
   app.get('/', (req, res) => res.sendFile(path.join(PUB, 'launcher', 'index.html')));
   app.get('/remote', (req, res) => res.sendFile(path.join(PUB, 'remote', 'index.html')));
   app.get('/panel', localOnly, (req, res) => res.sendFile(path.join(PUB, 'panel', 'index.html')));
+  const iptv = createIptv({ dataDir: DATA, getSource: () => config.iptvUrl || '' });
+  app.get('/iptv', localOnly, (req, res) => res.sendFile(path.join(PUB, 'iptv', 'index.html')));
+  app.use('/iptv', localOnly, express.static(path.join(PUB, 'iptv')));
+  const countryOf = q => { const c = String(q || config.iptvCountry || 'id').toLowerCase(); return isCountry(c) ? c : 'id'; };
+  app.get('/api/iptv/countries', localOnly, (req, res) => res.json(COUNTRIES));
+  app.get('/api/iptv/channels', localOnly, async (req, res) => {
+    const code = countryOf(req.query.country);
+    res.json({ ...(await iptv.channels(req.query.refresh === '1', code)), last: config.iptvLast || '', country: code,
+      countryName: COUNTRIES.find(c => c.code === code).name, custom: !!config.iptvUrl });
+  });
+  app.post('/api/iptv/country', localOnly, (req, res) => {
+    const c = String(req.body?.code || '').toLowerCase();
+    if (!isCountry(c)) return res.status(400).json({ error: 'unknown country' });
+    config.iptvCountry = c; writeJSON('config.json', config);
+    res.json({ ok: true });
+  });
+  // the channel being watched (and its country), so Live TV reopens on it next time
+  app.post('/api/iptv/last', localOnly, (req, res) => {
+    const u = String(req.body?.url || '');
+    if (!/^https?:\/\/\S{1,2000}$/i.test(u)) return res.status(400).json({ error: 'bad url' });
+    const c = String(req.body?.country || '').toLowerCase();
+    if (config.iptvLast !== u || (isCountry(c) && config.iptvCountry !== c)) {
+      config.iptvLast = u; if (isCountry(c)) config.iptvCountry = c;
+      writeJSON('config.json', config);
+    }
+    res.json({ ok: true });
+  });
+  app.get('/api/iptv/stream', localOnly, iptv.stream);
+  // a custom playlist (M3U address); an empty value goes back to the built-in default
+  app.post('/api/iptv/source', auth, async (req, res) => {
+    const u = String(req.body?.url || '').trim();
+    if (u && !/^https?:\/\/\S+$/i.test(u)) return res.status(400).json({ error: 'Type a full http(s) address to an .m3u file' });
+    if (u) config.iptvUrl = u; else delete config.iptvUrl;
+    writeJSON('config.json', config);
+    const r = await iptv.channels(true, countryOf());
+    res.json({ ok: true, count: r.channels.length, error: r.error });
+  });
   app.use('/launcher', express.static(path.join(PUB, 'launcher')));
   app.use('/remote', express.static(path.join(PUB, 'remote')));
   app.use('/panel', localOnly, express.static(path.join(PUB, 'panel')));
@@ -174,11 +229,11 @@ function createServer(opts) {
   });
   // put back built-in apps that were removed (keeps your own apps and order)
   app.post('/api/tiles/restore', auth, (req, res) => {
-    const missing = DEFAULT_TILES.filter(d => !tiles.some(t => t.id === d.id));
+    const missing = defaults().filter(d => !tiles.some(t => t.id === d.id));
     if (missing.length) { tiles.push(...structuredClone(missing)); saveTiles(); broadcast({ t: 'tiles' }); }
     res.json({ ok: true, restored: missing.map(t => t.name) });
   });
-  app.post('/api/tiles/reset', auth, (req, res) => { tiles = structuredClone(DEFAULT_TILES); saveTiles(); broadcast({ t: 'tiles' }); res.json({ ok: true }); });
+  app.post('/api/tiles/reset', auth, (req, res) => { tiles = defaults(); saveTiles(); broadcast({ t: 'tiles' }); res.json({ ok: true }); });
 
   app.get('/api/icon/:id', auth, async (req, res) => {
     const tile = tiles.find(t => t.id === req.params.id);
@@ -246,7 +301,8 @@ function createServer(opts) {
   async function doBack() {
     try {
       const r = await browser.back();
-      if (r === 'launcher' || r === 'tvapp') input.key('escape'); // let the page handle its own back
+      if (r === 'launcher') input.key('escape'); // the launcher handles its own back
+      else if (r === 'tvapp') await browser.tvAppBack(() => input.key('escape')); // YouTube steps back itself; at its top screen we leave
     } catch { input.browserBack(); }
   }
   async function doHome() { if (!(await browser.home())) input.browserHome(); }

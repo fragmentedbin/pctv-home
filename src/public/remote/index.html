@@ -47,14 +47,20 @@
 
   <main class="stage">
     <div id="dpadView" class="dpad">
-      <button class="dir up"    data-key="up"    aria-label="Up"><svg viewBox="0 0 24 24"><path d="M6 15l6-6 6 6"/></svg></button>
-      <button class="dir left"  data-key="left"  aria-label="Left"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button>
-      <button class="ok"        data-key="enter" data-norepeat data-hold aria-label="OK (hold for options)">OK</button>
-      <button class="dir right" data-key="right" aria-label="Right"><svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
-      <button class="dir down"  data-key="down"  aria-label="Down"><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button>
+      <button class="dir up"    data-key="up"    aria-label="Up"><svg viewBox="0 0 24 24"><path d="M12 5l8 13H4z"/></svg></button>
+      <button class="dir left"  data-key="left"  aria-label="Left"><svg viewBox="0 0 24 24"><path d="M5 12l13-8v16z"/></svg></button>
+      <div class="knob" id="stick" role="button" aria-label="Stick: push to move, tap for OK, hold for options"><span>OK</span></div>
+      <button class="dir right" data-key="right" aria-label="Right"><svg viewBox="0 0 24 24"><path d="M19 12L6 4v16z"/></svg></button>
+      <button class="dir down"  data-key="down"  aria-label="Down"><svg viewBox="0 0 24 24"><path d="M12 19L4 6h16z"/></svg></button>
     </div>
     <div id="padView" class="pad" hidden>
-      <span class="pad-hint">Drag to move · tap to click<br>2-finger tap = right click · 2-finger drag = scroll</span>
+      <span class="pad-hint">Drag to move · tap to click<br>2-finger tap = right click<br>Scroll: drag the bar, or 2 fingers<br>Tap the swap icon to move the bar</span>
+      <button class="side-swap" id="sideSwap" aria-label="Move the scroll bar to the other side"><svg viewBox="0 0 24 24"><path d="M4 8h13M13 4l4 4-4 4M20 16H7M11 12l-4 4 4 4"/></svg></button>
+      <div class="scrollbar" id="scrollBar" aria-label="Scroll">
+        <button class="sc" data-scroll="1" aria-label="Scroll up"><svg viewBox="0 0 24 24"><path d="M12 5l8 13H4z"/></svg></button>
+        <div class="rail" id="rail"><div class="thumb" id="thumb"><i></i><i></i><i></i></div></div>
+        <button class="sc" data-scroll="-1" aria-label="Scroll down"><svg viewBox="0 0 24 24"><path d="M12 19L4 6h16z"/></svg></button>
+      </div>
     </div>
   </main>
 

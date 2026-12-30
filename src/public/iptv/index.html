@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en" data-tv-launcher>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Live TV · PCTV Home</title>
+<link rel="icon" href="/brand/favicon.ico">
+<link rel="stylesheet" href="/iptv/iptv.css">
+</head>
+<body>
+  <main id="browse">
+    <header class="top">
+      <div class="brand"><img src="/brand/logo.svg" alt=""><span><b>Live</b> TV</span></div>
+      <span class="count" id="count"></span>
+    </header>
+    <div class="body">
+      <nav id="groups" aria-label="Categories"></nav>
+      <section id="grid" aria-label="Channels"></section>
+    </div>
+    <footer class="hint"><kbd>↑↓←→</kbd> move <kbd>OK</kbd> watch <kbd>Back</kbd> home</footer>
+    <div id="state" hidden></div>
+    <div id="picker" hidden>
+      <h2>Choose a country</h2>
+      <div id="pickList"></div>
+    </div>
+  </main>
+
+  <div id="player" hidden>
+    <video id="video" playsinline></video>
+    <div id="banner" class="banner"><span class="num" id="bNum"></span><img id="bLogo" alt=""><div><b id="bName"></b><small id="bGroup"></small></div></div>
+    <div id="msg" class="msg" hidden></div>
+    <aside id="drawer" hidden><div id="drawerList"></div></aside>
+  </div>
+
+  <script src="/iptv/hls.min.js"></script>
+  <script src="/iptv/iptv.js"></script>
+</body>
+</html>

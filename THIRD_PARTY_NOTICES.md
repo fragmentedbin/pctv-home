@@ -29,3 +29,6 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## hls.js (src/public/iptv/hls.min.js)
+Copyright (c) 2017 Dailymotion. Apache License 2.0. See src/public/iptv/HLSJS-LICENSE.txt.

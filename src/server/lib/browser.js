@@ -168,6 +168,10 @@ const UA_PRESETS = {
 const TV_UA = process.env.PCTV_TV_UA || UA_PRESETS[process.env.PCTV_TV_UA_PRESET || 'ps4'] || UA_PRESETS.ps4;
 
 let homeUrl = 'http://localhost:3000/';
+// Back in YouTube's TV app (see tvAppBack): how long to watch for a reaction, how much page change counts as one,
+// and how soon a second Back at the top screen leaves the app. Tune here if Back leaves too early or too late.
+const TV_BACK_WAIT_MS = 450, TV_BACK_MUTATIONS = 12, TV_BACK_AGAIN_MS = 4000;
+let tvTopBackAt = 0;
 let kioskEnabled = false;
 let conn = null;          // { ws, targetId, pending, nextId }
 let parked = null;        // the app tab kept playing in the background: { id, tv }
@@ -929,6 +933,38 @@ module.exports = {
       if (kioskEnabled) { await launch(); return true; }
       return false;
     }
+  },
+
+  /**
+   * Back inside YouTube's TV app. YouTube handles its own Back (the Escape key), but at its top
+   * screen it just ignores it, so you could never leave with Back. Send Escape, then see whether the
+   * page reacted (address changed, or a burst of page changes: a menu or dialog opened/closed).
+   * If nothing happened, there is nowhere left to go back to: go Home. A second Back soon after a
+   * handled one at the top screen also goes Home (covers an "Exit YouTube?" style dialog).
+   * Returns 'handled' | 'home'.
+   */
+  async tvAppBack(sendEscape) {
+    await connect();
+    const { currentIndex, entries } = await call('Page.getNavigationHistory');
+    const atTop = currentIndex === 0 || isHome(entries[currentIndex - 1].url);
+    if (atTop && Date.now() - tvTopBackAt < TV_BACK_AGAIN_MS) { tvTopBackAt = 0; await module.exports.home(); return 'home'; }
+    try {
+      await call('Runtime.evaluate', { expression: `(() => { try { window.__pctvMut && window.__pctvMut.o.disconnect(); } catch (e) {}
+        const st = window.__pctvMut = { n: 0, href: location.href, o: new MutationObserver(m => { st.n += m.length; }) };
+        st.o.observe(document, { subtree: true, childList: true, attributes: true, characterData: true }); })()` });
+    } catch {}
+    await sendEscape();
+    await new Promise(r => setTimeout(r, TV_BACK_WAIT_MS));
+    let reacted = true;
+    try {
+      const r = await call('Runtime.evaluate', { returnByValue: true, expression: `(() => { const st = window.__pctvMut; if (!st) return null; st.o.disconnect();
+        return { n: st.n, moved: st.href !== location.href }; })()` });
+      const v = r.result?.value;
+      if (v) reacted = v.moved || v.n >= TV_BACK_MUTATIONS;
+    } catch {}
+    if (reacted) { if (atTop) tvTopBackAt = Date.now(); return 'handled'; }
+    if (atTop) { tvTopBackAt = 0; await module.exports.home(); return 'home'; }
+    return 'handled';
   },
 
   /** Returns 'handled' if CDP did a history back, or the current URL kind. */

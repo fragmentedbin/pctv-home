@@ -66,7 +66,8 @@
     const k = btn.dataset.key, cmd = btn.dataset.cmd;
     const repeat = k && !('norepeat' in btn.dataset);
     let delayT = null, repT = null;
-    const fire = () => k ? send({ t: 'key', k }) : send({ t: cmd });
+    const pad = !!btn.closest('.dpad');
+    const fire = () => { if (pad) navigator.vibrate?.(8); return k ? send({ t: 'key', k }) : send({ t: cmd }); }; // a tiny buzz on the D-pad, like a controller
     const stop = () => { clearTimeout(delayT); clearInterval(repT); btn.classList.remove('pressed'); };
     if ('hold' in btn.dataset) { // OK: tap = select, hold = options (fires on release, like a TV remote)
       let held = false, down = false;
@@ -89,6 +90,70 @@
     btn.addEventListener('contextmenu', e => e.preventDefault());
   }
   document.querySelectorAll('[data-key],[data-cmd]').forEach(bindButton);
+
+  // ---------- analog stick ----------
+  // Push the knob past the dead zone: that direction repeats, faster the further you push.
+  // Tap without pushing = OK; hold without pushing = options.
+  (() => {
+    const plate = $('#dpadView'), knob = $('#stick');
+    const arrows = { up: plate.querySelector('.up'), down: plate.querySelector('.down'), left: plate.querySelector('.left'), right: plate.querySelector('.right') };
+    const DEAD = 0.3;                       // fraction of the travel that does nothing
+    const SLOW = 420, FAST = 70;            // ms between repeats: barely pushed / fully pushed
+    let id = null, sx = 0, sy = 0, R = 1, dir = null, power = 0, timer = null, moved = false, held = false, holdT = null;
+
+    const setDir = d => {
+      if (d === dir) return;
+      dir = d; clearTimeout(timer);
+      for (const k in arrows) arrows[k].classList.toggle('on', k === d);
+      if (d) tick();
+    };
+    const tick = () => {                    // fire, then wait shorter the harder the stick is pushed
+      if (!dir) return;
+      navigator.vibrate?.(6);
+      send({ t: 'key', k: dir });
+      timer = setTimeout(tick, SLOW - (SLOW - FAST) * Math.min(1, power));
+    };
+    const end = () => {
+      if (id === null) return;
+      clearTimeout(holdT); clearTimeout(timer); setDir(null);
+      if (!moved && !held) { navigator.vibrate?.(8); send({ t: 'key', k: 'enter' }); }   // plain tap = OK
+      id = null; moved = false; held = false; power = 0;
+      knob.classList.remove('drag', 'press');
+      knob.style.setProperty('--x', '0px'); knob.style.setProperty('--y', '0px');
+    };
+    knob.addEventListener('pointerdown', e => {
+      if (id !== null) return;
+      e.preventDefault(); knob.setPointerCapture(e.pointerId);
+      id = e.pointerId; sx = e.clientX; sy = e.clientY; moved = false; held = false;
+      R = plate.clientWidth * 0.15;
+      knob.classList.add('drag', 'press');
+      holdT = setTimeout(() => { if (!moved) { held = true; navigator.vibrate?.(25); send({ t: 'hold' }); } }, 550);
+    });
+    knob.addEventListener('pointermove', e => {
+      if (e.pointerId !== id) return;
+      let dx = e.clientX - sx, dy = e.clientY - sy;
+      const dist = Math.hypot(dx, dy);
+      if (dist > R) { dx *= R / dist; dy *= R / dist; }
+      const f = Math.min(1, dist / R);
+      knob.style.setProperty('--x', dx + 'px'); knob.style.setProperty('--y', dy + 'px');
+      if (f > DEAD) { moved = true; clearTimeout(holdT); knob.classList.remove('press'); }
+      if (held) return;
+      power = f > DEAD ? (f - DEAD) / (1 - DEAD) : 0;
+      // the dominant axis wins; it takes a clear lead to switch direction so the stick doesn't flutter on diagonals
+      const ax = Math.abs(dx), ay = Math.abs(dy);
+      let d = null;
+      if (f > DEAD) {
+        const horiz = ax >= ay;
+        const want = horiz ? (dx > 0 ? 'right' : 'left') : (dy > 0 ? 'down' : 'up');
+        const cur = dir;
+        const curHoriz = cur === 'left' || cur === 'right';
+        d = (cur && curHoriz !== horiz && Math.abs(ax - ay) < R * 0.18) ? cur : want;
+      }
+      setDir(d);
+    });
+    for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) knob.addEventListener(ev, e => { if (e.pointerId === id || ev === 'lostpointercapture') end(); });
+    knob.addEventListener('contextmenu', e => e.preventDefault());
+  })();
 
   // ---------- D-pad / touchpad toggle ----------
   let forcedPad = false, modeBefore = null;
@@ -136,6 +201,7 @@
   const schedule = () => { if (!raf) raf = requestAnimationFrame(flush); };
 
   pad.addEventListener('touchstart', e => {
+    if (e.target.closest('.scrollbar, .side-swap')) return;
     e.preventDefault();
     if (e.touches.length === e.changedTouches.length) { // new gesture (no fingers were down)
       startT = performance.now(); travel = 0; maxFingers = 0;
@@ -146,6 +212,7 @@
   }, { passive: false });
 
   pad.addEventListener('touchmove', e => {
+    if (e.target.closest('.scrollbar, .side-swap')) return;
     e.preventDefault();
     const c = centroid(e.touches);
     if (!last || c.n !== last.n) { last = c; return; }
@@ -163,6 +230,7 @@
   }, { passive: false });
 
   pad.addEventListener('touchend', e => {
+    if (e.target.closest('.scrollbar, .side-swap')) return;
     e.preventDefault();
     if (e.touches.length) { last = centroid(e.touches); return; }
     const quick = performance.now() - startT < 260 && travel < 12;
@@ -171,6 +239,58 @@
     pad.classList.remove('active');
   }, { passive: false });
   pad.addEventListener('touchcancel', () => { last = null; maxFingers = 0; pad.classList.remove('active'); });
+
+  // which side the scroll bar sits on (right-handed / left-handed), remembered on this phone
+  (() => {
+    let side = 'right';
+    try { side = localStorage.getItem('scrollside') === 'left' ? 'left' : 'right'; } catch {}
+    pad.dataset.side = side;
+    $('#sideSwap').addEventListener('click', () => {
+      side = side === 'left' ? 'right' : 'left';
+      pad.dataset.side = side; navigator.vibrate?.(8);
+      try { localStorage.setItem('scrollside', side); } catch {}
+    });
+  })();
+
+  // ---------- scroll bar (right or left edge of the touchpad) ----------
+  // Drag on the rail: moving your finger down scrolls down, like a jog wheel (the knob springs back).
+  // The arrows scroll a couple of notches per tap and keep going while held.
+  (() => {
+    const rail = $('#rail'), thumb = $('#thumb');
+    let id = null, lastY = 0, pos = 0;
+    const room = () => Math.max(0, rail.clientHeight / 2 - 30);
+    const SCROLL_GAIN = 6;
+    rail.addEventListener('touchstart', e => {
+      e.preventDefault(); if (id !== null) return;
+      const t = e.changedTouches[0]; id = t.identifier; lastY = t.clientY; rail.classList.add('drag');
+    }, { passive: false });
+    rail.addEventListener('touchmove', e => {
+      e.preventDefault();
+      const t = [...e.touches].find(x => x.identifier === id); if (!t) return;
+      const dy = t.clientY - lastY; lastY = t.clientY;
+      pos = Math.max(-room(), Math.min(room(), pos + dy));
+      thumb.style.setProperty('--ty', pos + 'px');
+      accWheel += -dy * SCROLL_GAIN * (1 + Math.min(Math.abs(dy), 30) * 0.05); // down = scroll down (wheel: negative = down)
+      schedule();
+    }, { passive: false });
+    const end = e => {
+      e.preventDefault();
+      if (id === null || ![...e.changedTouches].some(x => x.identifier === id)) return;
+      id = null; pos = 0; rail.classList.remove('drag'); thumb.style.setProperty('--ty', '0px');
+    };
+    rail.addEventListener('touchend', end, { passive: false });
+    rail.addEventListener('touchcancel', end, { passive: false });
+
+    document.querySelectorAll('[data-scroll]').forEach(btn => {
+      const dir = Number(btn.dataset.scroll);              // 1 = up, -1 = down
+      let delay = null, rep = null;
+      const fire = () => { navigator.vibrate?.(6); send({ t: 'wheel', d: dir * 240 }); };
+      const stop = () => { clearTimeout(delay); clearInterval(rep); btn.classList.remove('pressed'); };
+      btn.addEventListener('pointerdown', e => { e.preventDefault(); btn.classList.add('pressed'); fire(); delay = setTimeout(() => { rep = setInterval(fire, 110); }, 380); });
+      ['pointerup', 'pointercancel', 'pointerleave'].forEach(ev => btn.addEventListener(ev, stop));
+      btn.addEventListener('contextmenu', e => e.preventDefault());
+    });
+  })();
 
   // ---------- sheets ----------
   const openSheet = s => { s.hidden = false; setTimeout(() => s.querySelector('input')?.focus(), 50); };
