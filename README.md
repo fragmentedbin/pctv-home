@@ -134,7 +134,7 @@ On Windows, Netflix in Chrome is limited to 720p; Edge supports 1080p and 4K. In
 
 <details><summary><b>I forgot the PIN</b></summary>
 
-Quit PCTV Home, open `config.json` in its data folder (Windows: `%APPDATA%\PCTV Home`, macOS: `~/Library/Application Support/PCTV Home/data`), delete the `"pin"` entry and start it again.
+Quit PCTV Home, open `config.json` in its data folder (Windows: `%APPDATA%\PCTV Home\data`, macOS: `~/Library/Application Support/PCTV Home/data`), delete the `"pin"` entry and start it again.
 
 The PIN keeps children out of apps on the TV. It isn't protection against someone who can use the PC itself.
 </details>
