@@ -129,4 +129,5 @@
   document.querySelectorAll('[data-url]').forEach(a => a.onclick = e => { e.preventDefault(); openUrl(a.dataset.url); });
 
   refresh(); setInterval(refresh, 4000);
+  fetch('/api/profiles').then(r => r.json()).then(p => setSeed(p.profiles.find(x => x.id === p.active)?.color)).catch(() => {});
 })();

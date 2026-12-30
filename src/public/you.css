@@ -1,0 +1,27 @@
+/* The look of PCTV Home, in the spirit of Material You: one colour (--seed, the profile's) gives every
+   other one. Shared by the TV, Live TV, the phone remote and the control panel. */
+:root {
+  /* for browsers that can't derive colours: the same palette, made from teal */
+  --seed: #14b8a6;
+  --bg: #0b1311; --surface: #131c1a; --surface-2: #1b2523; --surface-3: #25302e; --surface-4: #303c39;
+  --text: #dfe9e6; --text-2: #bccac6; --text-3: #92a29d; --line: rgba(223,233,230,.1);
+  --primary: #86dccd; --on-primary: #00382f; --primary-box: #0f544a; --on-primary-box: #b4f3e6;
+  --second-box: #2f4640; --on-second-box: #d0e8e1; --third-box: #3a4666; --on-third-box: #d9e2ff;
+  --error: #ffb4ab; --error-box: #7d2a24; --on-error-box: #ffdad5; --good: #8fd6a0; --warn: #f3cf6b;
+  /* shapes and motion */
+  --r-s: 12px; --r-m: 20px; --r-l: 28px; --pill: 999px;
+  --spring: cubic-bezier(.34,1.45,.5,1); --ease: cubic-bezier(.2,.8,.2,1);
+  --font: "Google Sans Flex", "Google Sans", "Segoe UI Variable Display", -apple-system, system-ui, "Segoe UI", Roboto, sans-serif;
+}
+@supports (color: oklch(from red l c h)) {
+  :root {
+    --bg: oklch(from var(--seed) .175 .013 h); --surface: oklch(from var(--seed) .215 .015 h);
+    --surface-2: oklch(from var(--seed) .255 .018 h); --surface-3: oklch(from var(--seed) .3 .02 h); --surface-4: oklch(from var(--seed) .35 .023 h);
+    --text: oklch(from var(--seed) .93 .012 h); --text-2: oklch(from var(--seed) .83 .02 h); --text-3: oklch(from var(--seed) .7 .022 h);
+    --line: oklch(from var(--seed) .93 .012 h / .1);
+    --primary: oklch(from var(--seed) .84 .095 h); --on-primary: oklch(from var(--seed) .28 .06 h);
+    --primary-box: oklch(from var(--seed) .41 .08 h); --on-primary-box: oklch(from var(--seed) .93 .05 h);
+    --second-box: oklch(from var(--seed) .375 .038 h); --on-second-box: oklch(from var(--seed) .92 .03 h);
+    --third-box: oklch(from var(--seed) .4 .065 calc(h + 60)); --on-third-box: oklch(from var(--seed) .92 .04 calc(h + 60));
+  }
+}

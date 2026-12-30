@@ -652,6 +652,7 @@
   function onProfiles(m) {
     who = m;
     const me = m.profiles.find(p => p.id === m.active);
+    setSeed(me?.color);
     $('#whoRowSub').textContent = me ? `${me.name} is watching${m.pin ? ' · PIN on' : ''}` : '';
     drawWho();
   }

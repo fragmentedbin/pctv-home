@@ -27,14 +27,14 @@ It is based on the code and on checks with a keyboard in desktop browsers. PCTV 
 - **TV size** in the control panel makes everything on the TV larger, from 100% to 300%.
 - The phone remote can be zoomed with two fingers, and so can the picture in Mirror mode.
 - The selected item on the TV is highlighted, and keyboard focus on the phone and control panel has a clear outline.
-- Main text has strong contrast: about 18:1 on the TV home screen and 16:1 on the phone remote. Hint text on both is above 4.5:1.
+- Main text has strong contrast: about 15:1 on both the TV home screen and the phone remote. Hint text on both is above 4.5:1.
 - Animations are switched off when the system asks for reduced motion.
 
 ## Known gaps
 
 - The Mirror picture is only an image. Nothing in it can be read aloud, and its swipe, hold and zoom gestures have no button alternative.
 - Websites the D-pad can't control need the touchpad or Mirror mode, which both rely on touch gestures. A mouse or keyboard connected to the PC is the alternative.
-- There is no high-contrast or light theme.
+- There is no high-contrast or light theme. Colours follow the active profile, and text keeps at least 4.5:1 contrast in each of them.
 - Live TV has no captions control.
 - The interface is in English only, except for the page about supporting the project.
 

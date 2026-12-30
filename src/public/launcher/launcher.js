@@ -441,6 +441,7 @@
     who = m;
     const me = m.profiles.find(p => p.id === m.active) || {};
     $('#whoText').textContent = me.name || 'Profile'; $('#whoDot').style.background = me.color || '';
+    setSeed(me.color);
   }
   async function openWho() {
     try { renderWho(await (await fetch('/api/profiles')).json()); } catch {}

@@ -1,6 +1,6 @@
-:root { --bg:#0f1016; --card:#181a23; --line:rgba(255,255,255,.08); --text:#eef0f4; --muted:#9aa1ad; --ok:#81c995; --warn:#fdd663; --bad:#f28b82; }
+:root { --card: var(--surface-2); --muted: var(--text-3); --ok: var(--good); --bad: var(--error); }
 * { box-sizing: border-box; }
-body { margin:0; padding:22px 22px 18px; background:var(--bg); color:var(--text); font:14px/1.45 "Segoe UI Variable Text","Segoe UI",-apple-system,system-ui,sans-serif; -webkit-user-select:none; user-select:none; }
+body { margin:0; padding:22px 22px 18px; background:var(--bg); color:var(--text); font:14px/1.45 var(--font); -webkit-user-select:none; user-select:none; }
 header { display:flex; align-items:center; gap:14px; margin-bottom:18px; -webkit-app-region: drag; }
 .logo { width:52px; height:52px; border-radius:14px; box-shadow:0 8px 24px rgba(20,184,166,.35); }
 h1 { margin:0; font-size:20px; font-weight:700; letter-spacing:-.01em; }
@@ -11,15 +11,15 @@ h1 { margin:0; font-size:20px; font-weight:700; letter-spacing:-.01em; }
 .pair img { width:132px; height:132px; border-radius:10px; background:#fff; flex:0 0 auto; }
 .pair h2 { margin:0 0 4px; font-size:16px; }
 .pair p { margin:0 0 8px; color:var(--muted); font-size:12.5px; }
-code { display:block; color:#b4a9ff; font:12px/1.3 ui-monospace,Consolas,monospace; word-break:break-all; margin-bottom:8px; -webkit-user-select:text; user-select:text; }
+code { display:block; color:var(--primary); font:12px/1.3 ui-monospace,Consolas,monospace; word-break:break-all; margin-bottom:8px; -webkit-user-select:text; user-select:text; }
 .row { display:flex; gap:8px; }
 .remotes { margin-top:8px !important; }
 .remotes.on { color:var(--ok) !important; }
 .actions { display:grid; grid-template-columns:2fr 1fr 1fr; gap:10px; margin-bottom:12px; }
 .actions .on { background:#3c4043; color:#fff; box-shadow: inset 0 0 0 1px rgba(255,255,255,.3); }
-button { font:inherit; font-weight:600; border:0; border-radius:12px; padding:12px 16px; color:var(--text); background:#262935; cursor:pointer; }
+button { font:inherit; font-weight:600; border:0; border-radius:12px; padding:12px 16px; color:var(--text); background:var(--surface-4); cursor:pointer; }
 button:hover { filter:brightness(1.12); }
-button.primary { background:linear-gradient(135deg,#0D9488,#0B6F7A); color:#fff; font-size:15px; }
+button.primary { background:var(--primary); color:var(--on-primary); font-size:15px; }
 button.ghost { background:transparent; box-shadow:inset 0 0 0 1px rgba(255,255,255,.16); }
 button.small { padding:6px 10px; font-size:12px; border-radius:9px; }
 .checks { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:9px; }
@@ -32,20 +32,31 @@ button.small { padding:6px 10px; font-size:12px; border-radius:9px; }
 .checks button { margin-top:6px; }
 .toggle { display:flex; align-items:center; gap:12px; padding:8px 0; cursor:pointer; }
 .toggle { position:relative; } .toggle input { position:absolute; width:40px; height:24px; margin:0; opacity:0; cursor:pointer; }
-:focus-visible, .toggle input:focus-visible + .sw { outline:3px solid #2dd4bf; outline-offset:2px; }
+:focus-visible, .toggle input:focus-visible + .sw { outline:3px solid var(--primary); outline-offset:2px; }
 .sw { flex:0 0 40px; height:24px; border-radius:12px; background:#3a3f4b; position:relative; transition:background .2s; }
 .sw::after { content:""; position:absolute; left:3px; top:3px; width:18px; height:18px; border-radius:50%; background:#fff; transition:transform .2s; }
-.toggle input:checked + .sw { background:#6d5dfc; }
+.toggle input:checked + .sw { background:var(--primary); }
 .toggle input:checked + .sw::after { transform:translateX(16px); }
 .toggle b { display:block; font-weight:600; } .toggle small { color:var(--muted); }
 .toggle.disabled { opacity:.5; pointer-events:none; }
 footer { text-align:center; color:var(--muted); font-size:12px; margin-top:6px; }
-footer a { color:#b4a9ff; text-decoration:none; }
+footer a { color:var(--primary); text-decoration:none; }
 .select { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:8px 0; }
 .select b { display:block; font-weight:600; } .select small { color:var(--muted); display:block; }
-select { font:inherit; color:var(--text); background:#262935; border:1px solid var(--line); border-radius:9px; padding:7px 10px; }
+select { font:inherit; color:var(--text); background:var(--surface-4); border:1px solid var(--line); border-radius:9px; padding:7px 10px; }
 
 /* the system asks for less motion */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; transition-delay: 0s !important; scroll-behavior: auto !important; }
 }
+
+/* ---------- Material You shapes ---------- */
+h1 { font-weight:500; font-size:22px; } .logo { box-shadow:none; border-radius:16px; }
+.card { border:0; border-radius:28px; padding:20px; } .card h3 { text-transform:none; letter-spacing:0; font-size:14px; font-weight:500; color:var(--primary); } .pair h2 { font-weight:500; font-size:18px; }
+.pair img { border-radius:20px; }
+button { border-radius:22px; font-weight:500; transition:border-radius .3s var(--spring), filter .15s; } button:active { border-radius:12px; } button.small { border-radius:16px; padding:8px 14px; }
+button.ghost { box-shadow:none; background:var(--second-box); color:var(--on-second-box); }
+.actions .on { background:var(--third-box); color:var(--on-third-box); box-shadow:none; }
+.sw { flex-basis:46px; height:28px; border-radius:14px; background:var(--surface-4); box-shadow:inset 0 0 0 2px var(--text-3); } .sw::after { left:7px; top:7px; width:14px; height:14px; background:var(--text-3); transition:transform .3s var(--spring), background .2s; }
+.toggle input { width:46px; height:28px; } .toggle input:checked + .sw { box-shadow:none; } .toggle input:checked + .sw::after { background:var(--on-primary); transform:translateX(18px) scale(1.45); }
+.toggle b, .select b { font-weight:500; } select { border:0; border-radius:14px; padding:9px 12px; }
