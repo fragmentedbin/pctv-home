@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -38,13 +38,13 @@
     </div>
   </header>
 
-  <button class="timer-pill" id="timerPill" hidden><span id="timerPillText"></span><b id="timerAdd">+15 min</b></button>
+  <div class="timer-pill" id="timerPill" hidden><button id="timerOpen"><span id="timerPillText"></span></button><button id="timerAdd" aria-label="Add 15 minutes">+15 min</button></div>
   <div class="pcstat" id="pcstat">
     <span class="ps" id="psNet"></span>
     <span class="ps" id="psBat"></span>
   </div>
 
-  <div class="seg" role="tablist">
+  <div class="seg" role="group" aria-label="Control the TV with">
     <button id="segDpad" class="on">D-pad</button>
     <button id="segPad">Touchpad</button>
     <button id="segMirror">Mirror</button>
@@ -54,7 +54,8 @@
     <div id="dpadView" class="dpad">
       <button class="dir up"    data-key="up"    aria-label="Up"><svg viewBox="0 0 24 24"><path d="M12 5l8 13H4z"/></svg></button>
       <button class="dir left"  data-key="left"  aria-label="Left"><svg viewBox="0 0 24 24"><path d="M5 12l13-8v16z"/></svg></button>
-      <div class="knob" id="stick" role="button" aria-label="Stick: push to move, tap for OK, hold for options"><span>OK</span></div>
+      <div class="knob" id="stick" role="button" tabindex="0" aria-label="OK. Arrow keys move"><span>OK</span></div>
+      <button class="hold-btn" id="holdBtn" aria-label="Options: same as holding OK">Options</button>
       <button class="dir right" data-key="right" aria-label="Right"><svg viewBox="0 0 24 24"><path d="M19 12L6 4v16z"/></svg></button>
       <button class="dir down"  data-key="down"  aria-label="Down"><svg viewBox="0 0 24 24"><path d="M12 19L4 6h16z"/></svg></button>
     </div>
@@ -75,7 +76,7 @@
           <button data-cmd="home" aria-label="Home"><svg viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v8a1 1 0 01-1 1h-4v-6h-6v6H5a1 1 0 01-1-1z"/></svg></button>
           <button data-key="playpause" data-norepeat aria-label="Play or pause"><svg viewBox="0 0 24 24"><path d="M5 5l8 7-8 7z" fill="currentColor" stroke="none"/><path d="M16 6v12M20 6v12"/></svg></button>
         </div>
-        <div class="m-box" id="mBox"><img id="mImg" alt=""><i class="m-tap" id="mTap"></i><span class="m-wait" id="mWait">Waiting for the TV…</span></div>
+        <div class="m-box" id="mBox"><img id="mImg" alt="Live picture of the TV"><i class="m-tap" id="mTap"></i><span class="m-wait" id="mWait">Waiting for the TV…</span></div>
       </div>
       <button class="m-full" id="mFull"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>Full screen</button>
       <p class="m-hint">Tap to click · drag to scroll · swipe a row sideways<br>Pinch to zoom · hold to preview without clicking<br>A film can be black here (copy protection). The TV still shows it.</p>
@@ -102,14 +103,14 @@
   </section>
 
   <!-- keyboard sheet -->
-  <div class="sheet" id="kbSheet" hidden>
+  <div class="sheet" id="kbSheet" role="dialog" aria-modal="true" aria-labelledby="kbTitle" hidden>
     <div class="sheet-card">
       <h3 id="kbTitle">Type on TV</h3>
       <p id="kbLabel" class="kb-label"></p>
-      <input id="kbInput" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="Tap here and type…">
+      <input id="kbInput" aria-labelledby="kbTitle kbLabel" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="Tap here and type…">
       <p class="kb-note">Letters are sent to the TV as you type. Tip: the 🎤 on your phone's keyboard lets you dictate.</p>
       <div class="sheet-row">
-        <button data-key="backspace">⌫</button>
+        <button data-key="backspace" aria-label="Delete">⌫</button>
         <button id="voiceBtn" class="voice" hidden>🎤 Voice</button>
         <button data-key="tab" data-norepeat id="tabBtn">Tab ⇥</button>
         <button data-key="enter" data-norepeat class="primary">Enter ↵</button>
@@ -119,9 +120,9 @@
   </div>
 
   <!-- system sheet -->
-  <div class="sheet" id="sysSheet" hidden>
+  <div class="sheet" id="sysSheet" role="dialog" aria-modal="true" aria-labelledby="sysSheetTitle" hidden>
     <div class="sheet-card">
-      <h3>System <small id="appVersion" class="ver"></small></h3>
+      <h3 id="sysSheetTitle">System <small id="appVersion" class="ver"></small></h3>
       <div class="sys-group">
         <button class="sys" data-sys="reload"><b>Reload page</b><small>Refresh what's on the TV</small></button>
         <button class="sys" data-sys="restart-tv"><b>Restart TV Home</b><small>Fixes most problems. Reopens what you were watching</small></button>
@@ -132,10 +133,10 @@
       <button class="sys incog" id="incogSys" data-sys="incognito-toggle"><b id="incogSysTitle">Incognito mode</b><small id="incogSysSub">Private session on the TV. No logins or history are kept</small></button>
       <div class="sys-screens" id="sysTimer">
         <small id="timerLabel">Sleep timer</small>
-        <div class="sys-screen-list" id="timerMins">
+        <div class="sys-screen-list" id="timerMins" role="group" aria-labelledby="timerLabel">
           <button data-min="0">Off</button><button data-min="15">15 min</button><button data-min="30">30 min</button><button data-min="60">1 h</button><button data-min="90">1½ h</button><button data-min="120">2 h</button>
         </div>
-        <div class="sys-screen-list" id="timerActs"><button data-act="screen">then screen off</button><button data-act="pc">then PC sleeps</button></div>
+        <div class="sys-screen-list" id="timerActs" role="group" aria-label="When the timer ends"><button data-act="screen">then screen off</button><button data-act="pc">then PC sleeps</button></div>
       </div>
       <div class="sys-screens" id="sysScreens" hidden>
         <small>Show TV Home on</small>
@@ -146,88 +147,89 @@
         <button class="sys" data-sys="reboot" data-confirm="Restart the PC?"><b>Restart PC</b></button>
         <button class="sys danger" data-sys="shutdown" data-confirm="Shut down the PC?"><b>Shut down</b></button>
       </div>
-      <p id="sysMsg" class="msg"></p>
+      <p id="sysMsg" class="msg" role="status"></p>
       <button class="sys cancel" id="sysCancel" data-sys="cancel-power" hidden><b>Cancel restart / shutdown</b></button>
       <button class="link" data-close>Close</button>
     </div>
   </div>
 
   <!-- profiles + PIN -->
-  <div class="sheet" id="whoSheet" hidden>
+  <div class="sheet" id="whoSheet" role="dialog" aria-modal="true" aria-labelledby="whoSheetTitle" hidden>
     <div class="sheet-card">
-      <h3>Who's watching?</h3>
+      <h3 id="whoSheetTitle">Who's watching?</h3>
       <div class="who-list" id="whoList"></div>
-      <div class="sheet-row"><input id="whoName" type="text" maxlength="24" autocomplete="off" placeholder="New profile name"><button id="whoAdd" class="primary">Add</button></div>
+      <div class="sheet-row"><input id="whoName" aria-label="Profile name" type="text" maxlength="24" autocomplete="off" placeholder="New profile name"><button id="whoAdd" class="primary">Add</button></div>
       <p class="kb-note">Each profile has its own apps, sign-ins and Live TV favourites.</p>
       <div class="sys-group">
         <button class="sys" id="pinSet"><b id="pinSetText">Set a PIN</b><small id="pinSetSub"></small></button>
         <button class="sys danger" id="pinOff"><b>Remove PIN</b><small>Unlocks everything</small></button>
       </div>
-      <p id="whoMsg" class="msg"></p>
+      <p id="whoMsg" class="msg" role="status"></p>
       <button class="link" data-close>Close</button>
     </div>
   </div>
 
   <!-- PIN prompt (on top of the other sheets) -->
-  <div class="sheet pin" id="pinSheet" hidden>
+  <div class="sheet pin" id="pinSheet" role="dialog" aria-modal="true" aria-labelledby="pinTitle" hidden>
     <form class="sheet-card" id="pinForm">
       <h3 id="pinTitle">Enter the PIN</h3>
-      <input id="pinInput" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="8" autocomplete="off" placeholder="4 to 8 digits">
-      <p id="pinMsg" class="msg"></p>
+      <input id="pinInput" aria-labelledby="pinTitle" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="8" autocomplete="off" placeholder="4 to 8 digits">
+      <p id="pinMsg" class="msg" role="status"></p>
       <div class="sheet-row"><button type="button" id="pinNo">Cancel</button><button type="submit" class="primary">OK</button></div>
     </form>
   </div>
 
   <!-- live TV sheet -->
-  <div class="sheet" id="tvSheet" hidden>
+  <div class="sheet" id="tvSheet" role="dialog" aria-modal="true" aria-labelledby="tvSheetTitle" hidden>
     <div class="sheet-card tv">
-      <div class="tv-head"><h3>Live TV</h3><select id="tvCountry" aria-label="Country"></select></div>
-      <input id="tvSearch" type="search" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search" placeholder="Search channels or programmes">
-      <div class="tv-chips" id="tvChips"></div>
+      <div class="tv-head"><h3 id="tvSheetTitle">Live TV</h3><select id="tvCountry" aria-label="Country"></select></div>
+      <input id="tvSearch" aria-label="Search channels or programmes" type="search" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search" placeholder="Search channels or programmes">
+      <div class="tv-chips" id="tvChips" role="group" aria-label="Categories"></div>
       <div class="tv-list" id="tvList"></div>
-      <p id="tvMsg" class="msg"></p>
+      <p id="tvMsg" class="msg" role="status"></p>
       <button class="link" data-close>Close</button>
     </div>
   </div>
 
   <!-- apps sheet -->
-  <div class="sheet" id="appsSheet" hidden>
+  <div class="sheet" id="appsSheet" role="dialog" aria-modal="true" aria-labelledby="appsSheetTitle" hidden>
     <div class="sheet-card">
-      <h3>Open an app <small class="hint">Hold an app for options</small></h3>
+      <h3 id="appsSheetTitle">Open an app <small class="hint">Hold an app for options</small></h3>
       <div class="apps-grid" id="appsGrid"></div>
+      <button class="link" id="appsEdit" aria-pressed="false">App options</button>
       <button class="link" id="restoreApps">Restore removed built-in apps</button>
       <button class="link" data-close>Close</button>
     </div>
   </div>
 
   <!-- add tile sheet -->
-  <div class="sheet" id="addSheet" hidden>
+  <div class="sheet" id="addSheet" role="dialog" aria-modal="true" aria-labelledby="addSheetTitle" hidden>
     <div class="sheet-card">
-      <h3>Add an app or open a link</h3>
-      <input id="tName" type="text" placeholder="Name (e.g. Spotify)" maxlength="40">
-      <input id="tUrl" type="text" enterkeyhint="go" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="spotify.com, or anything to search">
-      <input id="tIcon" type="url" inputmode="url" autocapitalize="off" autocorrect="off" placeholder="Icon image URL (optional)">
+      <h3 id="addSheetTitle">Add an app or open a link</h3>
+      <input id="tName" aria-label="Name" type="text" placeholder="Name (e.g. Spotify)" maxlength="40">
+      <input id="tUrl" aria-label="Web address or search" type="text" enterkeyhint="go" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="spotify.com, or anything to search">
+      <input id="tIcon" aria-label="Icon image address, optional" type="url" inputmode="url" autocapitalize="off" autocorrect="off" placeholder="Icon image URL (optional)">
       <label class="check"><input type="checkbox" id="tTv"> TV mode (smart-TV user agent)</label>
       <div class="sheet-row">
         <button id="tOpen">Just open</button>
         <button id="tSave" class="primary">Add to TV</button>
       </div>
-      <p id="tMsg" class="msg"></p>
+      <p id="tMsg" class="msg" role="status"></p>
       <button class="link" data-close>Close</button>
     </div>
   </div>
 
   <!-- support PCTV Home (pay what you want) -->
-  <div class="sheet" id="supSheet" hidden>
+  <div class="sheet" id="supSheet" role="dialog" aria-modal="true" aria-labelledby="supSheetTitle" hidden>
     <div class="sheet-card sup">
-      <div class="sup-head"><span class="sup-heart">♥</span><h3 data-i18n="supTitle"></h3></div>
+      <div class="sup-head"><span class="sup-heart">♥</span><h3 data-i18n="supTitle" id="supSheetTitle"></h3></div>
       <p class="sup-pitch" data-i18n="supPitch"></p>
       <p class="sup-amount" data-i18n="supAmount"></p>
       <a class="sup-pay" id="supPay" target="_blank" rel="noopener" data-i18n="supPay"></a>
       <label class="sup-label" for="supCode" data-i18n="supCodeLabel"></label>
       <textarea id="supCode" rows="2" autocapitalize="off" autocorrect="off" spellcheck="false"></textarea>
       <div class="sheet-row"><button id="supRedeem" class="primary" data-i18n="supRedeem"></button></div>
-      <p id="supMsg" class="msg"></p>
+      <p id="supMsg" class="msg" role="status"></p>
       <div class="sup-did">
         <span><small data-i18n="supDid"></small><code id="supDid"></code></span>
         <button id="supCopy" data-i18n="supCopy"></button>
@@ -237,10 +239,10 @@
   </div>
 
   <!-- one-time thank you -->
-  <div class="sheet" id="thxSheet" hidden>
+  <div class="sheet" id="thxSheet" role="dialog" aria-modal="true" aria-labelledby="thxSheetTitle" hidden>
     <div class="sheet-card thx">
       <div class="thx-heart">♥</div>
-      <h3 data-i18n="thxTitle"></h3>
+      <h3 data-i18n="thxTitle" id="thxSheetTitle"></h3>
       <p data-i18n="thxBody"></p>
       <p class="thx-sign">Muhammad Maududy</p>
       <button class="primary" id="thxOk" data-i18n="thxOk"></button>
@@ -248,7 +250,7 @@
   </div>
 
   <!-- app options (long-press an app) -->
-  <div class="sheet" id="optSheet" hidden>
+  <div class="sheet" id="optSheet" role="dialog" aria-modal="true" aria-labelledby="optTitle" hidden>
     <div class="sheet-card">
       <h3 id="optTitle">App</h3>
       <div class="opt-list">
@@ -259,7 +261,7 @@
         <button data-opt="lock"><b id="optLockText">Lock with PIN</b><small>Ask for the PIN before it opens in this profile</small></button>
         <button data-opt="remove" class="danger"><b>Remove from Home</b><small>Tap again to confirm</small></button>
       </div>
-      <p id="optMsg" class="msg"></p>
+      <p id="optMsg" class="msg" role="status"></p>
       <button class="link" data-close>Close</button>
     </div>
   </div>

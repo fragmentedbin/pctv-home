@@ -88,6 +88,7 @@
     $('#uiScale').closest('.select').style.display = st.uiScale !== undefined ? '' : 'none';
     $('#ytFill').closest('.select').style.display = st.youtubeFill ? '' : 'none';
     $('#browserPref').closest('.select').style.display = st.browser ? '' : 'none';
+    $('#startAtLogin').disabled = st.startAtLogin === undefined;
     $('#startAtLogin').closest('.toggle').classList.toggle('disabled', st.startAtLogin === undefined);
   }
   const openUrl = url => post('/api/app', { action: 'open-url', url });

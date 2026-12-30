@@ -31,7 +31,11 @@
   const dead = new Set();  // channels that failed this session
 
   const sideOff = () => (custom ? 0 : 1) + 1;   // the side column starts with the country chip (not for a custom playlist) and the search box
-  const showState = html => { const s = $('#state'); s.innerHTML = html; s.hidden = !html; };
+  const showState = html => { const s = $('#state'); s.innerHTML = html; s.hidden = !html; if (html) say(s.innerText); };
+  // for screen readers: things that appear without the focus moving to them
+  function say(text) { $('#say').textContent = String(text).replace(/\s+/g, ' ').trim(); }
+  const option = (el, on) => { el.setAttribute('role', 'option'); el.setAttribute('aria-selected', !!on); el.tabIndex = -1; return el; };
+  const label = c => [c.name, c.n && 'channel ' + c.n, nowOn(c) && 'now: ' + nowOn(c).t, isFav(c) && 'favourite'].filter(Boolean).join(', ');
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const groupOf = g => { const x = String(g || '').split(';')[0].trim(); return !x || /^undefined$/i.test(x) ? 'Other' : x; };
 
@@ -74,8 +78,8 @@
   }
   // only the "now on" lines change, so the focus and scroll position stay
   function paintNow() {
-    document.querySelectorAll('#grid .ch').forEach(el => { const p = nowOn(list[+el.dataset.i]); el.querySelector('.on').textContent = p ? p.t : ''; });
-    document.querySelectorAll('#drawerList .dr').forEach((el, i) => { const p = nowOn(list[i]); el.querySelector('.on').textContent = p ? p.t : ''; });
+    document.querySelectorAll('#grid .ch').forEach(el => { const c = list[+el.dataset.i], p = nowOn(c); el.setAttribute('aria-label', label(c)); el.querySelector('.on').textContent = p ? p.t : ''; });
+    document.querySelectorAll('#drawerList .dr').forEach((el, i) => { const p = nowOn(list[i]); el.setAttribute('aria-label', label(list[i])); el.querySelector('.on').textContent = p ? p.t : ''; });
   }
 
   // ---------- load ----------
@@ -118,16 +122,16 @@
   function renderSide() {
     const nav = $('#groups'); nav.replaceChildren();
     if (!custom) {
-      const c = document.createElement('div'); c.className = 'grp country';
+      const c = document.createElement('div'); c.className = 'grp country'; c.tabIndex = -1; c.setAttribute('role', 'button'); c.setAttribute('aria-label', 'Country: ' + country.name);
       c.innerHTML = `<small>Country</small><b>${esc(country.name)} ▾</b>`; nav.appendChild(c);
     }
-    const sc = document.createElement('div'); sc.className = 'grp search';
+    const sc = document.createElement('div'); sc.className = 'grp search'; sc.tabIndex = -1; sc.setAttribute('role', 'group'); sc.setAttribute('aria-label', 'Search channels. Press OK to type');
     sc.innerHTML = '<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg><input id="q" type="text" name="channel-search" placeholder="Search channels" aria-label="Type a channel name" autocomplete="off" spellcheck="false" enterkeyhint="search">';
     nav.appendChild(sc);
     const q = sc.querySelector('input'); q.value = query;
     q.addEventListener('input', () => { clearTimeout(searchT); searchT = setTimeout(() => runSearch(q.value), 120); });
     groups.forEach((g, i) => {
-      const d = document.createElement('div'); d.className = 'grp k-' + g.kind; d.textContent = g.label; d.dataset.i = i; nav.appendChild(d);
+      const d = document.createElement('div'); d.className = 'grp k-' + g.kind; d.tabIndex = -1; d.setAttribute('role', 'button'); d.textContent = g.label; d.dataset.i = i; nav.appendChild(d);
     });
   }
   let shown = {};          // the group on screen (its position changes when favourites or dead channels do)
@@ -136,16 +140,16 @@
     query = ''; const q = $('#q'); if (q) q.value = '';
     $('#count').textContent = baseCount;
     list = inGroup(groups[i]);
-    document.querySelectorAll('.grp[data-i]').forEach(el => el.classList.toggle('on', +el.dataset.i === i));
+    document.querySelectorAll('.grp[data-i]').forEach(el => { const on = +el.dataset.i === i; el.classList.toggle('on', on); el.setAttribute('aria-current', on); });
     renderGrid();
   }
   function renderGrid(emptyHtml) {
     const grid = $('#grid'); grid.replaceChildren();
-    gridIdx = 0;
+    gridIdx = 0; grid.setAttribute('role', list.length ? 'listbox' : 'region');
     if (!list.length && emptyHtml) { grid.innerHTML = emptyHtml; return; }
     const frag = document.createDocumentFragment();
     list.slice(0, 800).forEach((c, k) => {
-      const d = document.createElement('div'); d.className = 'ch'; d.dataset.i = k;
+      const d = document.createElement('div'); d.className = 'ch'; d.dataset.i = k; option(d);
       d.innerHTML = `<span class="n">${c.n}</span>${c.logo ? `<img src="${esc(c.logo)}" alt="" loading="lazy">` : ''}<span class="nm">${esc(c.name)}</span><span class="on"></span>${isFav(c) ? '<span class="fav">★</span>' : ''}`;
       const img = d.querySelector('img');
       if (img) img.onerror = () => { img.replaceWith(initials(c.name)); };
@@ -169,6 +173,7 @@
     hits.sort((a, b) => (norm(b.name).startsWith(first) - norm(a.name).startsWith(first)) || (a.n - b.n));
     list = hits;
     $('#count').textContent = hits.length + ' result' + (hits.length === 1 ? '' : 's') + ' for “' + query + '”';
+    say($('#count').textContent);
     renderGrid(`<div class="empty">No channel matches “${esc(query)}”<small>Try a shorter name, or choose another country</small></div>`);
   }
   function openSearch() {
@@ -176,7 +181,7 @@
     history.pushState({ l: 0, s: 1 }, '', '#search'); searching = true;
     const q = $('#q'); q.focus(); q.select();
   }
-  function closeSearch() { searching = false; const q = $('#q'); if (q) q.blur(); }
+  function closeSearch() { searching = false; const q = $('#q'); if (q) q.blur(); if (zone === 'side') $('#groups').children[sideIdx]?.focus({ preventScroll: true }); }
   function leaveSearchToResults() {                // OK / ▼ on the keyboard: done typing, pick from the results
     const q = $('#q'); if (q) q.blur();
     if (searching) history.back();
@@ -189,7 +194,7 @@
   }
   function setFocused(el, cls = 'focused') {
     document.querySelectorAll('.' + cls).forEach(x => x.classList.remove(cls));
-    if (el) { el.classList.add(cls); el.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
+    if (el) { el.classList.add(cls); el.focus({ preventScroll: true }); el.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
   }
   function focusGrid(i) {
     const items = $('#grid').querySelectorAll('.ch'); if (!items.length) return;
@@ -218,7 +223,7 @@
     if (!countries.length) { try { countries = await (await fetch('/api/iptv/countries')).json(); } catch { return; } }
     const box = $('#pickList'); box.replaceChildren();
     countries.forEach(c => {
-      const d = document.createElement('div'); d.className = 'ct' + (c.code === country.code ? ' now' : '');
+      const d = document.createElement('div'); d.className = 'ct' + (c.code === country.code ? ' now' : ''); option(d, c.code === country.code).setAttribute('aria-label', c.name);
       d.innerHTML = `<i>${esc(c.code.toUpperCase())}</i><span>${esc(c.name)}</span>`; box.appendChild(d);
     });
     history.pushState({ l: 0, p: 1 }, '', '#country'); pickerOpen = true;
@@ -257,9 +262,10 @@
     const box = $('#bNext'), show = next.slice(0, more ? 6 : 1);
     box.innerHTML = show.map(x => `<div><i>${clock(x.s)}</i>${esc(x.t)}</div>`).join('') || (more && !p ? '<div>No programme information for this channel</div>' : '');
     const b = $('#banner'); b.classList.toggle('more', !!more); b.classList.add('show');
+    say([label(c), ...(more ? next.slice(0, 6).map(x => clock(x.s) + ' ' + x.t) : [])].join('. '));
     clearTimeout(bannerTimer); bannerTimer = setTimeout(() => b.classList.remove('show'), more ? 9000 : 4500);
   }
-  function message(html) { const m = $('#msg'); m.innerHTML = html || ''; m.hidden = !html; }
+  function message(html) { const m = $('#msg'); m.innerHTML = html || ''; m.hidden = !html; if (m.innerText.trim()) say(m.innerText); }
   function stop() {
     tuneId++; clearTimeout(loadTimer);
     if (hls) { try { hls.destroy(); } catch {} hls = null; }
@@ -310,7 +316,7 @@
   }
   function openPlayer(c) {
     if (level === 0) { history.pushState({ l: 1 }, '', '#watch'); level = 1; }
-    tune(c);
+    tune(c); $('#player').focus({ preventScroll: true });
   }
   function closePlayer() {
     stop(); message(''); $('#player').hidden = true; $('#drawer').hidden = true; level = 0; skip = null;
@@ -336,7 +342,7 @@
     history.pushState({ l: 2 }, '', '#list'); level = 2;
     const box = $('#drawerList'); box.replaceChildren();
     list.forEach(c => {
-      const d = document.createElement('div'); d.className = 'dr' + (cur && c.url === cur.url ? ' cur' : '');
+      const d = document.createElement('div'); d.className = 'dr' + (cur && c.url === cur.url ? ' cur' : ''); option(d, cur && c.url === cur.url);
       d.innerHTML = `<span class="n">${c.n}</span><span class="t">${isFav(c) ? '★ ' : ''}${esc(c.name)}<small class="on"></small></span>`; box.appendChild(d);
     });
     $('#drawer').hidden = false; paintNow();
@@ -347,7 +353,7 @@
     const items = $('#drawerList').children; if (!items.length) return;
     drawerIdx = Math.max(0, Math.min(items.length - 1, i)); setFocused(items[drawerIdx]);
   }
-  function closeDrawer() { $('#drawer').hidden = true; level = 1; }
+  function closeDrawer() { $('#drawer').hidden = true; level = 1; $('#player').focus({ preventScroll: true }); }
 
   // ---------- favourites + live updates ----------
   let toastT = null;

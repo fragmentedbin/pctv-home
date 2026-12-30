@@ -7,7 +7,7 @@
 <link rel="icon" href="/brand/favicon.ico">
 <link rel="stylesheet" href="/launcher/launcher.css">
 </head>
-<body>
+<body role="application" aria-label="PCTV Home">
   <!-- Ambient backdrop: cross-fades to the focused app -->
   <div class="backdrop" aria-hidden="true">
     <div class="bd" id="bdA"><div class="bd-glow"></div><img class="bd-logo" alt=""></div>
@@ -89,7 +89,7 @@
       <h2>Apps</h2>
       <span class="row-count" id="rowCount"></span>
     </div>
-    <div class="row" id="tiles"></div>
+    <div class="row" id="tiles" role="group" aria-label="Apps"></div>
   </main>
 
   <footer class="foot">
@@ -129,16 +129,16 @@
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
   <!-- Add tile -->
-  <div class="overlay" id="addDlg" hidden>
+  <div class="overlay" id="addDlg" role="dialog" aria-modal="true" aria-labelledby="addDlgTitle" hidden>
     <div class="dialog">
       <div class="dlg-head">
-        <h3>Add an app or open a link</h3>
+        <h3 id="addDlgTitle">Add an app or open a link</h3>
         <p class="muted">Pin any website, or just open it once. You can also do this from the phone remote.</p>
       </div>
       <label class="field">Name<input class="focusable" id="fName" placeholder="Spotify" maxlength="40"></label>
       <label class="field">Web address or search<input class="focusable" id="fUrl" placeholder="spotify.com, or anything to search" autocapitalize="off" spellcheck="false"></label>
       <div class="field">Tile color<div class="swatches" id="swatches"></div></div>
-      <label class="toggle focusable" id="fTvWrap" tabindex="0">
+      <label class="toggle focusable" id="fTvWrap" tabindex="0" role="checkbox" aria-checked="false">
         <input type="checkbox" id="fTv" tabindex="-1"><span class="switch"></span>
         <span><b>TV mode</b><small>Load the site's TV interface (smart-TV user agent)</small></span>
       </label>
@@ -151,10 +151,10 @@
   </div>
 
   <!-- Screen picker -->
-  <div class="overlay" id="screenDlg" hidden>
+  <div class="overlay" id="screenDlg" role="dialog" aria-modal="true" aria-labelledby="screenDlgTitle" hidden>
     <div class="dialog small">
       <div class="dlg-head">
-        <h3>Show TV Home on</h3>
+        <h3 id="screenDlgTitle">Show TV Home on</h3>
         <p class="muted">TV Home restarts on the screen you pick and remembers it.</p>
       </div>
       <div class="screens" id="screenList"></div>
@@ -163,7 +163,7 @@
   </div>
 
   <!-- App options (hold OK / right-click / Menu key) -->
-  <div class="overlay" id="optDlg" hidden>
+  <div class="overlay" id="optDlg" role="dialog" aria-modal="true" aria-labelledby="optTitle" hidden>
     <div class="dialog small">
       <div class="dlg-head">
         <h3 id="optTitle">App</h3>
@@ -179,10 +179,10 @@
   </div>
 
   <!-- Who's watching -->
-  <div class="overlay" id="whoDlg" hidden>
+  <div class="overlay" id="whoDlg" role="dialog" aria-modal="true" aria-labelledby="whoDlgTitle" hidden>
     <div class="dialog who">
       <div class="dlg-head">
-        <h3>Who's watching?</h3>
+        <h3 id="whoDlgTitle">Who's watching?</h3>
         <p class="muted">Each profile has its own apps, sign-ins and Live TV favourites. Add or change profiles on the phone: ⏻ → Profiles.</p>
       </div>
       <div class="who-list" id="whoList"></div>
@@ -191,12 +191,12 @@
   </div>
 
   <!-- PIN -->
-  <div class="overlay" id="pinDlg" hidden>
+  <div class="overlay" id="pinDlg" role="dialog" aria-modal="true" aria-labelledby="pinTitle" hidden>
     <div class="dialog small pin">
       <div class="dlg-head">
         <h3 id="pinTitle">Enter the PIN</h3>
-        <div class="pin-dots" id="pinDots"></div>
-        <p class="muted pin-msg" id="pinMsg"></p>
+        <div class="pin-dots" id="pinDots" role="status"></div>
+        <p class="muted pin-msg" id="pinMsg" role="status"></p>
       </div>
       <div class="pin-pad" id="pinPad"></div>
       <div class="btns"><button class="focusable ghost" id="pinCancel">Cancel</button></div>
@@ -204,7 +204,7 @@
   </div>
 
   <!-- Confirm remove -->
-  <div class="overlay" id="delDlg" hidden>
+  <div class="overlay" id="delDlg" role="dialog" aria-modal="true" aria-labelledby="delTitle" hidden>
     <div class="dialog small">
       <div class="dlg-head">
         <h3 id="delTitle">Remove app?</h3>

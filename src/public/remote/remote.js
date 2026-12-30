@@ -69,6 +69,43 @@
   setInterval(() => send({ t: 'ping' }), 20000);
   connect();
 
+  // ---------- keyboards, switch control and screen readers ----------
+  // The remote's buttons react on touch-down. Assistive technology only sends a click, so act on
+  // a click that no touch came before.
+  function onAssistClick(el, fn) {
+    let touched = -1e9;
+    for (const ev of ['pointerdown', 'pointerup']) el.addEventListener(ev, () => { touched = performance.now(); });
+    el.addEventListener('click', e => { if (e.detail === 0 || performance.now() - touched > 700) fn(e); });
+  }
+  const press = (b, on) => { b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); };
+  // redraw a list without losing the keyboard's place in it
+  function keepFocus(box, draw) {
+    const at = [...box.querySelectorAll('button')].indexOf(document.activeElement);
+    draw();
+    if (at >= 0) { const b = box.querySelectorAll('button'); b[Math.min(at, b.length - 1)]?.focus({ preventScroll: true }); }
+  }
+  // An open sheet is a dialog: focus moves into it, the rest can't be reached, and closing it goes back.
+  (() => {
+    const sheets = [...document.querySelectorAll('.sheet')];
+    let opener = null, top = null, keys = false;
+    addEventListener('keydown', () => { keys = true; }, true);
+    addEventListener('pointerdown', () => { keys = false; }, true);
+    addEventListener('focusin', e => { if (!e.target.closest('.sheet')) opener = e.target; });
+    sheets.forEach(s => { s.firstElementChild.tabIndex = -1; });
+    new MutationObserver(() => {
+      const now = !$('#pinSheet').hidden ? $('#pinSheet') : sheets.filter(s => !s.hidden).pop() || null;
+      if (now === top) return;
+      top = now;
+      for (const el of document.body.children) el.inert = !!top && el !== top && el.id !== 'notice' && !(el.hidden && sheets.includes(el)); // a sheet about to open must be able to take the focus
+      if (top) { if (!top.contains(document.activeElement)) (top.id === 'kbSheet' ? $('#kbInput') : top.firstElementChild).focus({ preventScroll: true }); }
+      else if (opener?.isConnected && document.activeElement === document.body) opener.focus({ preventScroll: true, focusVisible: keys });
+    }).observe(document.body, { subtree: true, attributeFilter: ['hidden'] });
+    addEventListener('keydown', e => {
+      if (e.key !== 'Escape' || !top) return;
+      e.preventDefault(); top.querySelector('[data-close], #pinNo, #supLater, #thxOk')?.click();
+    });
+  })();
+
   // ---------- buttons (with hold-to-repeat) ----------
   function bindButton(btn) {
     const k = btn.dataset.key, cmd = btn.dataset.cmd;
@@ -77,6 +114,7 @@
     const pad = !!btn.closest('.dpad');
     const fire = () => { if (pad) navigator.vibrate?.(8); return k ? send({ t: 'key', k }) : send({ t: cmd }); }; // a tiny buzz on the D-pad, like a controller
     const stop = () => { clearTimeout(delayT); clearInterval(repT); btn.classList.remove('pressed'); };
+    onAssistClick(btn, fire);
     if ('hold' in btn.dataset) { // OK: tap = select, hold = options (fires on release, like a TV remote)
       let held = false, down = false;
       btn.addEventListener('pointerdown', e => {
@@ -161,6 +199,14 @@
     });
     for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) knob.addEventListener(ev, e => { if (e.pointerId === id || ev === 'lostpointercapture') end(); });
     knob.addEventListener('contextmenu', e => e.preventDefault());
+    const ok = () => send({ t: 'key', k: 'enter' });
+    onAssistClick(knob, ok);
+    knob.addEventListener('keydown', e => {
+      const k = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' }[e.key];
+      if (k) send({ t: 'key', k }); else if ((e.key === 'Enter' || e.key === ' ') && !e.repeat) ok(); else return;
+      e.preventDefault();
+    });
+    $('#holdBtn').addEventListener('click', () => send({ t: 'hold' }));
   })();
 
   // ---------- mirror: the TV's page on the phone ----------
@@ -264,13 +310,13 @@
   function setMode(m, persist = true) {
     mode = m;
     $('#mirrorView').hidden = m !== 'mirror';
-    $('#segMirror').classList.toggle('on', m === 'mirror');
+    press($('#segMirror'), m === 'mirror');
     if (m !== 'mirror') mirrorFull(false);
     mirrorSync(); if (m === 'mirror') mirrorLayout();
     $('#dpadView').hidden = m !== 'dpad';
     $('#padView').hidden = m !== 'pad';
-    $('#segDpad').classList.toggle('on', m === 'dpad');
-    $('#segPad').classList.toggle('on', m === 'pad');
+    press($('#segDpad'), m === 'dpad');
+    press($('#segPad'), m === 'pad');
     if (persist) try { localStorage.setItem('tvmode', m); } catch {}
   }
   $('#segDpad').addEventListener('click', () => {
@@ -285,7 +331,7 @@
   function onPadMode(touch) {
     if (touch === forcedPad) return;
     forcedPad = touch;
-    $('#segDpad').classList.toggle('locked', touch);
+    $('#segDpad').classList.toggle('locked', touch); $('#segDpad').setAttribute('aria-disabled', touch);
     if (touch) { modeBefore = mode; setMode(mode === 'mirror' ? 'mirror' : touchMode, false); }
     else { setMode(modeBefore || 'dpad', false); modeBefore = null; }
   }
@@ -400,6 +446,7 @@
       const stop = () => { clearTimeout(delay); clearInterval(rep); btn.classList.remove('pressed'); };
       btn.addEventListener('pointerdown', e => { e.preventDefault(); btn.classList.add('pressed'); fire(); delay = setTimeout(() => { rep = setInterval(fire, 110); }, 380); });
       ['pointerup', 'pointercancel', 'pointerleave'].forEach(ev => btn.addEventListener(ev, stop));
+      onAssistClick(btn, fire);
       btn.addEventListener('contextmenu', e => e.preventDefault());
     });
   })();
@@ -508,13 +555,21 @@
     else if (e.key === 'Backspace' && kb.value === '') send({ t: 'key', k: 'backspace' }); // delete text already on the TV
   });
   // the ⌫ / Enter buttons act on the TV directly, so reset our local mirror
-  document.querySelectorAll('#kbSheet [data-key]').forEach(b => b.addEventListener('pointerdown', () => {
-    if (b.dataset.key === 'backspace' && kb.value) { kb.value = kb.value.slice(0, -1); sent = kb.value; }
-    else if (b.dataset.key !== 'backspace') { kb.value = ''; sent = ''; }
-  }));
+  document.querySelectorAll('#kbSheet [data-key]').forEach(b => {
+    const mirrorKey = () => {
+      if (b.dataset.key === 'backspace' && kb.value) { kb.value = kb.value.slice(0, -1); sent = kb.value; }
+      else if (b.dataset.key !== 'backspace') { kb.value = ''; sent = ''; }
+    };
+    b.addEventListener('pointerdown', mirrorKey); onAssistClick(b, mirrorKey);
+  });
 
   // ---------- apps sheet (launch from phone) ----------
+  // the same options without holding: turn on "App options", then pick an app
+  let appsEdit = false;
+  function setAppsEdit(on) { appsEdit = on; press($('#appsEdit'), on); $('#appsEdit').textContent = on ? 'Pick an app to change' : 'App options'; }
+  $('#appsEdit').addEventListener('click', () => setAppsEdit(!appsEdit));
   async function loadApps() {
+    setAppsEdit(false);
     try {
       const tiles = await (await fetch(`/api/tiles?k=${encodeURIComponent(key)}`)).json();
       $('#appsGrid').replaceChildren(...tiles.map(t => {
@@ -529,8 +584,8 @@
         let holdT = null, held = false;
         b.addEventListener('pointerdown', () => { held = false; holdT = setTimeout(() => { held = true; navigator.vibrate?.(25); openOptions(t); }, 500); });
         ['pointerup', 'pointercancel', 'pointerleave'].forEach(ev => b.addEventListener(ev, () => clearTimeout(holdT)));
-        b.addEventListener('contextmenu', e => e.preventDefault());
-        b.addEventListener('click', () => { if (!held) openApp(t); });
+        b.addEventListener('contextmenu', e => { e.preventDefault(); if (e.button < 0 || e.pointerType === '') openOptions(t); }); // the keyboard's Menu key
+        b.addEventListener('click', () => { if (!held) (appsEdit ? openOptions : openApp)(t); });
         return b;
       }));
     } catch {}
@@ -546,7 +601,7 @@
 
   // ---------- PIN ----------
   let pinDone = null, noticeT = null;
-  function notice(text) { const n = $('#notice'); n.textContent = text; n.hidden = false; clearTimeout(noticeT); noticeT = setTimeout(() => { n.hidden = true; }, 4000); }
+  function notice(text) { const n = $('#notice'); n.hidden = false; n.textContent = text; clearTimeout(noticeT); noticeT = setTimeout(() => { n.hidden = true; }, 4000); }
   function askPin(title, msg = '') {
     pinDone?.(null);
     $('#pinTitle').textContent = title; $('#pinMsg').textContent = msg; $('#pinInput').value = '';
@@ -587,14 +642,16 @@
     $('#whoMsg').textContent = !r ? '' : r.error || done || '';
     return !!(r && r.ok);
   }
-  function drawWho() {
+  const drawWho = () => keepFocus($('#whoList'), paintWho);
+  function paintWho() {
     $('#pinSetText').textContent = who.pin ? 'Change PIN' : 'Set a PIN';
     $('#pinSetSub').textContent = who.pin ? 'For locked apps and profiles' : 'Then hold an app in ▦ to lock it';
     $('#pinOff').hidden = !who.pin;
     $('#whoList').replaceChildren(...who.profiles.flatMap(p => {
       const row = document.createElement('div'); row.className = 'who-item' + (p.id === who.active ? ' on' : '');
       row.innerHTML = '<button class="who-go"><i></i><span><b></b><small></small></span></button><button class="who-more" aria-label="Profile options">⋯</button>';
-      const face = row.querySelector('i'); face.textContent = [...p.name][0].toUpperCase(); face.style.background = p.color;
+      row.querySelector('.who-more').setAttribute('aria-label', 'Options for ' + p.name); row.querySelector('.who-more').setAttribute('aria-expanded', whoOpen === p.id);
+      const face = row.querySelector('i'); face.setAttribute('aria-hidden', 'true'); face.textContent = [...p.name][0].toUpperCase(); face.style.background = p.color;
       row.querySelector('b').textContent = p.name;
       row.querySelector('small').textContent = [p.id === who.active ? 'Watching now' : 'Tap to switch', p.ask ? 'asks for the PIN' : ''].filter(Boolean).join(' · ');
       row.querySelector('.who-go').addEventListener('click', () => whoDo(`Open ${p.name}'s profile`, pin => api('/api/profiles/switch', { id: p.id, pin }), `${p.name} is watching`));
@@ -659,13 +716,14 @@
     const id = TV.loading;
     try { const d = await tvGet('/api/iptv/state?country=' + TV.country); if (id === TV.loading) { tvState(d); drawTv(); loadTvGuide(id); } } catch {}
   }
-  function drawTv(top) {
+  const drawTv = top => keepFocus($('#tvChips'), () => keepFocus($('#tvList'), () => paintTv(top)));
+  function paintTv(top) {
     const live = TV.channels.filter(c => !TV.dead.has(c.url));
     const cats = [...new Set(live.map(catOf))].sort((a, b) => a === 'Other' ? 1 : b === 'Other' ? -1 : a.localeCompare(b));
     const chips = [...(TV.favs.length ? [['fav', '★ Favourites']] : []), ...(TV.recents.length ? [['recent', 'Recent']] : []), ['all', 'All'], ...cats.map(c => ['c:' + c, c])];
     if (!chips.some(c => c[0] === TV.chip)) TV.chip = 'all';
     $('#tvChips').replaceChildren(...chips.map(([id, label]) => {
-      const b = document.createElement('button'); b.textContent = label; b.className = id === TV.chip ? 'on' : '';
+      const b = document.createElement('button'); b.textContent = label; press(b, id === TV.chip);
       b.addEventListener('click', () => { TV.chip = id; $('#tvSearch').value = ''; drawTv(true); });
       return b;
     }));
@@ -675,7 +733,7 @@
     $('#tvList').replaceChildren(...list.slice(0, 400).map(c => {
       const row = document.createElement('div'); row.className = 'tv-row' + (TV.dead.has(c.url) ? ' dead' : '');
       const play = document.createElement('button'); play.className = 'tv-play';
-      const mono = () => { const m = document.createElement('i'); m.className = 'mono'; m.textContent = (c.name.match(/[\p{L}\p{N}]/u) || ['?'])[0].toUpperCase(); return m; };
+      const mono = () => { const m = document.createElement('i'); m.className = 'mono'; m.setAttribute('aria-hidden', 'true'); m.textContent = (c.name.match(/[\p{L}\p{N}]/u) || ['?'])[0].toUpperCase(); return m; };
       let pic = mono();
       if (c.logo) { pic = new Image(); pic.alt = ''; pic.loading = 'lazy'; pic.referrerPolicy = 'no-referrer'; pic.onerror = () => pic.replaceWith(mono()); pic.src = c.logo; }
       const p = nowOn(c.url), txt = document.createElement('span'), b = document.createElement('b'), s = document.createElement('small');
@@ -683,7 +741,7 @@
       txt.append(b, s); play.append(pic, txt);
       play.addEventListener('click', () => playTv(c));
       const on = TV.favs.some(f => f.url === c.url), star = document.createElement('button');
-      star.className = 'tv-star' + (on ? ' on' : ''); star.textContent = on ? '★' : '☆'; star.setAttribute('aria-label', (on ? 'Remove from' : 'Add to') + ' favourites');
+      star.className = 'tv-star' + (on ? ' on' : ''); star.textContent = on ? '★' : '☆'; star.setAttribute('aria-label', on ? `Remove ${c.name} from favourites` : `Add ${c.name} to favourites`);
       star.addEventListener('click', async () => {
         navigator.vibrate?.(8);
         const r = await api('/api/iptv/fav', { url: c.url, on: !on, country: c.country || TV.country }).catch(() => null);
@@ -725,8 +783,8 @@
     $('#timerPill').hidden = !left; $('#timerPill').classList.toggle('soon', left > 0 && min <= 2);
     $('#timerPillText').textContent = left ? `${timerAct === 'pc' ? 'PC sleeps' : 'Screen off'} in ${text}` : '';
     $('#timerLabel').textContent = left ? `Sleep timer · ${text} left` : 'Sleep timer';
-    document.querySelectorAll('#timerMins button').forEach(b => b.classList.toggle('on', !left && b.dataset.min === '0'));
-    document.querySelectorAll('#timerActs button').forEach(b => b.classList.toggle('on', b.dataset.act === timerAct));
+    document.querySelectorAll('#timerMins button').forEach(b => press(b, !left && b.dataset.min === '0'));
+    document.querySelectorAll('#timerActs button').forEach(b => press(b, b.dataset.act === timerAct));
   }
   setInterval(drawTimer, 5000);
   document.querySelectorAll('#timerMins button').forEach(b => b.addEventListener('click', () => send({ t: 'timer', min: +b.dataset.min, action: timerAct })));
@@ -735,7 +793,8 @@
     if (timerEnd > Date.now()) send({ t: 'timer', min: (timerEnd - Date.now()) / 60000, action: timerAct });
     drawTimer();
   }));
-  $('#timerPill').addEventListener('click', e => { if (e.target.id === 'timerAdd') send({ t: 'timer', add: 15 }); else $('#sysBtn').click(); });
+  $('#timerAdd').addEventListener('click', () => send({ t: 'timer', add: 15 }));
+  $('#timerOpen').addEventListener('click', () => $('#sysBtn').click());
 
   // ---------- app options (long-press) ----------
   let optTile = null, removeArmed = false;
@@ -976,7 +1035,7 @@
       $('#sysScreens').hidden = !(ds.length > 1);
       $('#sysScreenList').replaceChildren(...ds.map(d => {
         const b = document.createElement('button');
-        b.className = d.current ? 'on' : '';
+        press(b, !!d.current);
         b.innerHTML = '<b></b><small></small>';
         b.querySelector('b').textContent = d.name;
         b.querySelector('small').textContent = `${d.width}×${d.height}`;

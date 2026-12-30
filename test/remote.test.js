@@ -140,3 +140,16 @@ test('mirror: only phones that ask get pictures, the newest one, and it stops wi
     b.ws.close(); assert.ok(await wait(() => cast === null));
   } finally { browser.setMirror = real; }
 });
+
+test('accessibility: every sheet and TV dialog is a labelled dialog, and the remote can be zoomed', () => {
+  const read = f => require('fs').readFileSync(require('path').join(__dirname, '../src/public', f), 'utf8');
+  for (const [file, cls] of [['remote/index.html', 'sheet'], ['launcher/index.html', 'overlay']]) {
+    const html = read(file), tags = html.match(new RegExp('<div class="' + cls + '[ "][^>]*>', 'g'));
+    assert.ok(tags.length > 5);
+    for (const t of tags) {
+      assert.match(t, /role="dialog"/, t);
+      assert.ok(html.includes('id="' + t.match(/aria-labelledby="(\w+)"/)[1] + '"'), t);
+    }
+  }
+  assert.doesNotMatch(read('remote/index.html'), /user-scalable=no|maximum-scale/);
+});

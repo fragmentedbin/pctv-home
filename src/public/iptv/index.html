@@ -7,7 +7,7 @@
 <link rel="icon" href="/brand/favicon.ico">
 <link rel="stylesheet" href="/iptv/iptv.css">
 </head>
-<body>
+<body role="application" aria-label="Live TV">
   <main id="browse">
     <header class="top">
       <div class="brand"><img src="/brand/logo.svg" alt=""><span><b>Live</b> TV</span></div>
@@ -21,20 +21,21 @@
     <div id="state" hidden></div>
     <div id="picker" hidden>
       <h2>Choose a country</h2>
-      <div id="pickList"></div>
+      <div id="pickList" role="listbox" aria-label="Choose a country"></div>
     </div>
   </main>
 
-  <div id="player" hidden>
+  <div id="player" role="region" aria-label="Watching TV" tabindex="-1" hidden>
     <video id="video" playsinline></video>
     <div id="banner" class="banner"><span class="num" id="bNum"></span><img id="bLogo" alt=""><div class="bText"><b id="bName"></b><small id="bGroup"></small>
       <div class="prog" id="bProg" hidden><span id="bStart"></span><i><u id="bBar"></u></i><span id="bEnd"></span></div>
       <div class="next" id="bNext"></div></div></div>
     <div id="msg" class="msg" hidden></div>
-    <aside id="drawer" hidden><div id="drawerList"></div></aside>
+    <aside id="drawer" hidden><div id="drawerList" role="listbox" aria-label="Channels"></div></aside>
   </div>
 
   <div id="toast" role="status"></div>
+  <div id="say" class="sr" role="status"></div>
 
   <script src="/iptv/hls.min.js"></script>
   <script src="/iptv/iptv.js"></script>

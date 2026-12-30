@@ -5,7 +5,7 @@
   --line: rgba(255,255,255,.08);
   --text: #f1f3f5;
   --text-2: #b4bac4;
-  --text-3: #7c838f;
+  --text-3: #8f96a2;
   --brand: #2dd4bf;
   --danger: #f28b82;
   --ease: cubic-bezier(.2,.8,.2,1);
@@ -363,3 +363,8 @@ html.saving *, html.saving *::before, html.saving *::after { animation: none !im
 .pin-pad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 6px auto 20px; width: min(320px, 100%); }
 .pin-pad button { height: 62px; border-radius: 14px; border: 2px solid transparent; background: rgba(255,255,255,.08); color: inherit; font: 600 24px inherit; font-family: inherit; }
 .pin-pad button.focused { border-color: #fff; background: rgba(255,255,255,.2); outline: none; }
+
+/* the system asks for less motion */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; transition-delay: 0s !important; scroll-behavior: auto !important; }
+}

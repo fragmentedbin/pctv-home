@@ -97,6 +97,8 @@
     const el = document.createElement('div');
     el.className = 'tile focusable';
     el.tabIndex = -1;
+    el.setAttribute('role', 'button');
+    el.setAttribute('aria-label', t.name + (t.locked ? ', asks for the PIN' : ''));
     el.dataset.index = i;
     const card = document.createElement('div');
     card.className = 'card';
@@ -139,6 +141,7 @@
     const add = document.createElement('div');
     add.className = 'tile add focusable';
     add.tabIndex = -1;
+    add.setAttribute('role', 'button'); add.setAttribute('aria-label', 'Add app');
     add.innerHTML = '<div class="card"><div class="add-inner"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Add app</div></div><div class="label">Add app</div>';
     add.addEventListener('click', openAdd);
     row.appendChild(add);
@@ -270,7 +273,7 @@
   }
 
   function openAdd() {
-    $('#fName').value = ''; $('#fUrl').value = ''; $('#fTv').checked = false;
+    $('#fName').value = ''; $('#fUrl').value = ''; $('#fTv').checked = false; $('#fTvWrap').setAttribute('aria-checked', 'false');
     addColor = COLORS[0]; renderSwatches();
     addDlg.hidden = false;
     setFocus($('#fName'));
@@ -281,10 +284,11 @@
       const s = document.createElement('div');
       s.className = 'swatch focusable' + (c === addColor ? ' sel' : '');
       s.tabIndex = -1;
+      s.setAttribute('role', 'button'); s.setAttribute('aria-pressed', c === addColor);
       s.style.background = c;
       s.dataset.color = c;
       s.setAttribute('aria-label', c === DEFAULT_COLOR ? 'Auto (from icon)' : c); // aria-label: no hover tooltip
-      s.addEventListener('click', () => { addColor = c; box.querySelectorAll('.swatch').forEach(x => x.classList.toggle('sel', x.dataset.color === c)); });
+      s.addEventListener('click', () => { addColor = c; box.querySelectorAll('.swatch').forEach(x => { x.classList.toggle('sel', x.dataset.color === c); x.setAttribute('aria-pressed', x.dataset.color === c); }); });
       return s;
     }));
   }
@@ -335,6 +339,7 @@
   }
   function drawPin() {
     $('#pinDots').textContent = '●'.repeat(pinText.length) + '○'.repeat(Math.max(0, 4 - pinText.length));
+    $('#pinDots').setAttribute('aria-label', pinText.length + ' digits entered');
   }
   function pinKey(k) {
     if (k === 'ok') { if (pinText.length >= 4) return endPin(pinText); $('#pinMsg').textContent = 'The PIN has at least 4 digits'; return; }
@@ -346,7 +351,7 @@
   function askPin(title, msg) {
     pinText = ''; $('#pinTitle').textContent = title; $('#pinMsg').textContent = msg; drawPin();
     $('#pinPad').replaceChildren(...['1', '2', '3', '4', '5', '6', '7', '8', '9', 'del', '0', 'ok'].map(k => {
-      const b = document.createElement('button'); b.className = 'focusable' + (k === 'ok' ? ' primary' : ''); b.textContent = k === 'del' ? '⌫' : k === 'ok' ? 'OK' : k;
+      const b = document.createElement('button'); b.className = 'focusable' + (k === 'ok' ? ' primary' : ''); b.textContent = k === 'del' ? '⌫' : k === 'ok' ? 'OK' : k; if (k === 'del') b.setAttribute('aria-label', 'Delete');
       b.addEventListener('click', () => pinKey(k)); return b;
     }));
     pinDlg.hidden = false;
@@ -591,7 +596,7 @@
   $('#addCancel').addEventListener('click', closeDialogs);
   $('#delYes').addEventListener('click', confirmDelete);
   $('#delNo').addEventListener('click', closeDialogs);
-  $('#fTvWrap').addEventListener('click', e => { e.preventDefault(); $('#fTv').checked = !$('#fTv').checked; });
+  $('#fTvWrap').addEventListener('click', e => { e.preventDefault(); $('#fTv').checked = !$('#fTv').checked; $('#fTvWrap').setAttribute('aria-checked', $('#fTv').checked); });
 
   // ---------- keyboard ----------
   document.addEventListener('keydown', e => {

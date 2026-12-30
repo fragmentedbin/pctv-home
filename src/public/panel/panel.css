@@ -31,7 +31,8 @@ button.small { padding:6px 10px; font-size:12px; border-radius:9px; }
 .checks small { display:block; color:var(--muted); }
 .checks button { margin-top:6px; }
 .toggle { display:flex; align-items:center; gap:12px; padding:8px 0; cursor:pointer; }
-.toggle input { display:none; }
+.toggle { position:relative; } .toggle input { position:absolute; width:40px; height:24px; margin:0; opacity:0; cursor:pointer; }
+:focus-visible, .toggle input:focus-visible + .sw { outline:3px solid #2dd4bf; outline-offset:2px; }
 .sw { flex:0 0 40px; height:24px; border-radius:12px; background:#3a3f4b; position:relative; transition:background .2s; }
 .sw::after { content:""; position:absolute; left:3px; top:3px; width:18px; height:18px; border-radius:50%; background:#fff; transition:transform .2s; }
 .toggle input:checked + .sw { background:#6d5dfc; }
@@ -43,3 +44,8 @@ footer a { color:#b4a9ff; text-decoration:none; }
 .select { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:8px 0; }
 .select b { display:block; font-weight:600; } .select small { color:var(--muted); display:block; }
 select { font:inherit; color:var(--text); background:#262935; border:1px solid var(--line); border-radius:9px; padding:7px 10px; }
+
+/* the system asks for less motion */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; transition-delay: 0s !important; scroll-behavior: auto !important; }
+}

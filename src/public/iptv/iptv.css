@@ -1,4 +1,4 @@
-:root { --bg:#070a0d; --surface:#10161b; --surface-2:#18212a; --text:#f1f3f5; --text-2:#b4bac4; --text-3:#7c838f; --brand:#2dd4bf; }
+:root { --bg:#070a0d; --surface:#10161b; --surface-2:#18212a; --text:#f1f3f5; --text-2:#b4bac4; --text-3:#8f96a2; --brand:#2dd4bf; }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; overflow: hidden; }
 body { background: var(--bg); color: var(--text); user-select: none; cursor: none;
@@ -95,3 +95,12 @@ kbd { display:inline-flex; align-items:center; justify-content:center; min-width
 .banner.more { align-items:flex-start; }
 #toast { position:fixed; z-index:30; left:50%; bottom:7vh; transform: translate(-50%,16px); padding:1.4vh 2.6vh; border-radius:999px; background: var(--surface-2); border:1px solid rgba(255,255,255,.12);
   font-size: clamp(14px,2.2vh,24px); opacity:0; transition: opacity .2s, transform .2s; pointer-events:none; } #toast.show { opacity:1; transform: translate(-50%,0); }
+
+/* the highlight (.focused) shows the focus */
+.grp, .ch, .dr, .ct, #player { outline: none; }
+.sr { position:absolute; width:1px; height:1px; overflow:hidden; clip-path: inset(50%); white-space:nowrap; }
+
+/* the system asks for less motion */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; transition-delay: 0s !important; scroll-behavior: auto !important; }
+}
