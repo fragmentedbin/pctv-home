@@ -181,7 +181,8 @@ let defaultUA = null;
 
 const isHome = u => { try { const x = new URL(u); return x.origin + x.pathname === homeUrl; } catch { return false; } };
 
-let profileDir = null;
+let profileDir = null;   // logins and cookies of the person watching (see setProfile)
+let baseDir = null;      // the first profile's folder; incognito lives next to it
 let forcedBrowser = null;
 let preference = 'auto'; // 'auto' | 'chrome' | 'edge'
 let ytMode = 'auto';      // YouTube TV fill: 'auto' | 'zoom' | 'stretch' | 'fit'
@@ -194,8 +195,8 @@ let incognito = false;     // private session: a throwaway profile, wiped when i
 
 // Incognito uses its own empty profile folder. It is wiped before every incognito
 // launch and when incognito is turned off, so nothing from it is ever kept.
-const incognitoDir = () => `${profileDir}-incognito`;
-const incognitoMarker = () => `${profileDir}-incognito.on`; // survives a launcher restart while the kiosk stays open
+const incognitoDir = () => `${baseDir}-incognito`;
+const incognitoMarker = () => `${baseDir}-incognito.on`; // survives a launcher restart while the kiosk stays open
 function wipeIncognito() {
   try { fs.rmSync(incognitoDir(), { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }); }
   catch (e) { console.warn('[browser] could not clear the incognito profile:', e.message); }
@@ -283,7 +284,11 @@ async function cdpAlive(timeout = 1500) {
 async function waitClosed(ms = 10000) {
   const end = Date.now() + ms;
   while (Date.now() < end) {
-    if (!(await cdpAlive(800))) { await new Promise(r => setTimeout(r, 700)); return true; }
+    if (!(await cdpAlive(800))) {
+      await new Promise(r => setTimeout(r, 700));
+      launching = null; // it is gone, so the next start is a real one, not a double start of the last
+      return true;
+    }
     await new Promise(r => setTimeout(r, 400));
   }
   return false;
@@ -294,13 +299,13 @@ async function waitClosed(ms = 10000) {
 let launching = null;
 function launch() {
   if (!launching) {
-    launching = (async () => {
+    const mine = launching = (async () => {
       if (await cdpAlive()) {
         console.log('[browser] kiosk browser is already running, not starting another one');
         return true;
       }
       return spawnBrowser();
-    })().finally(() => setTimeout(() => { launching = null; }, 3000));
+    })().finally(() => setTimeout(() => { if (launching === mine) launching = null; }, 3000));
   }
   return launching;
 }
@@ -683,6 +688,21 @@ module.exports = {
     return true;
   },
 
+  /** Someone else is watching: restart the kiosk with their own logins. */
+  async setProfile(dir) {
+    if (dir === profileDir && !incognito) return false;
+    const was = incognito;
+    await module.exports.closeBrowser();
+    if (!(await waitClosed())) throw new Error('The TV browser did not close');
+    profileDir = dir;
+    if (was) {
+      incognito = false; try { fs.rmSync(incognitoMarker(), { force: true }); } catch {}
+      wipeIncognito(); events.emit('incognito', false);
+    }
+    if (!(await launch())) throw new Error('Chrome or Microsoft Edge is not installed');
+    return true;
+  },
+
   async setYoutubeFill(m) {
     ytMode = ['zoom', 'stretch', 'fit'].includes(m) ? m : 'auto';
     if (!conn) return;
@@ -692,7 +712,7 @@ module.exports = {
       await call('Runtime.evaluate', { expression: `window.__pctvSetYtMode && window.__pctvSetYtMode('${ytMode}')` });
     } catch {}
   },
-  init({ home, kiosk, profileDir: dir, browserPath, browserPreference, youtubeFill, uiScale: scale, windowPosition, secureDns: dns }) {
+  init({ home, kiosk, profileDir: dir, personDir, browserPath, browserPreference, youtubeFill, uiScale: scale, windowPosition, secureDns: dns }) {
     if (DOH[dns]) secureDns = dns;
     if (scale) uiScale = scale;
     if (windowPosition) windowPos = windowPosition;
@@ -700,7 +720,7 @@ module.exports = {
     if (youtubeFill) ytMode = youtubeFill;
     homeUrl = home;
     kioskEnabled = true; // Home/relaunch may (re)open the kiosk
-    profileDir = dir;
+    baseDir = dir; profileDir = personDir || dir;
     forcedBrowser = browserPath || null;
     // after a launcher restart the kiosk is usually still open: reuse it (and stay
     // incognito if it was). If it isn't running, an old incognito session is over.
@@ -847,6 +867,8 @@ module.exports = {
     }
   },
   isParked: () => !!parked,
+  /** The address of the app playing in the background. */
+  async parkedUrl() { try { return (await listPages()).find(p => p.id === parked?.id)?.url || ''; } catch { return ''; } },
 
   /** Bring the parked app back on screen. */
   async resume() {

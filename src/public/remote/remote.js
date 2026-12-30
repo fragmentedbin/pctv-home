@@ -28,6 +28,8 @@
       if (m.t === 'hello' && m.version) $('#appVersion').textContent = 'v' + m.version;
       if (m.t === 'focus') onTvFocus(m);
       if (m.t === 'timer') onTimer(m);
+      if (m.t === 'profiles') onProfiles(m);
+      if (m.t === 'locked') notice(`${m.name} is locked. Open it from the apps list with the PIN`);
       if (m.t === 'iptv' && !$('#tvSheet').hidden) refreshTv();
       if (m.t === 'media') $('#mediaBar').hidden = !m.on;
       if (m.t === 'update') onUpdate(m);
@@ -414,7 +416,7 @@
         img.alt = '';
         img.onerror = () => { const m = document.createElement('div'); m.className = 'mono'; m.textContent = t.name[0].toUpperCase(); img.replaceWith(m); };
         img.src = `/api/icon/${t.id}?k=${encodeURIComponent(key)}`;
-        const label = document.createElement('span'); label.textContent = t.name;
+        const label = document.createElement('span'); label.textContent = (t.locked ? '🔒 ' : '') + t.name;
         b.append(img, label);
         let holdT = null, held = false;
         b.addEventListener('pointerdown', () => { held = false; holdT = setTimeout(() => { held = true; navigator.vibrate?.(25); openOptions(t); }, 500); });
@@ -428,7 +430,94 @@
   const api = (url, body, method = 'POST') => fetch(url, {
     method, headers: { 'Content-Type': 'application/json', 'X-Remote-Key': key }, body: body ? JSON.stringify(body) : undefined,
   });
-  async function openApp(t) { closeSheets(); await api('/api/open', { id: t.id }); }
+  async function openApp(t) {
+    closeSheets();
+    const r = await withPin('Open ' + t.name, pin => api('/api/open', { id: t.id, pin })).catch(() => null);
+    if (r && r.error) notice(r.error);
+  }
+
+  // ---------- PIN ----------
+  let pinDone = null, noticeT = null;
+  function notice(text) { const n = $('#notice'); n.textContent = text; n.hidden = false; clearTimeout(noticeT); noticeT = setTimeout(() => { n.hidden = true; }, 4000); }
+  function askPin(title, msg = '') {
+    pinDone?.(null);
+    $('#pinTitle').textContent = title; $('#pinMsg').textContent = msg; $('#pinInput').value = '';
+    $('#pinSheet').hidden = false; $('#pinInput').focus();
+    return new Promise(done => { pinDone = done; });
+  }
+  function endPin(v) { const f = pinDone; pinDone = null; $('#pinSheet').hidden = true; $('#pinInput').blur(); f?.(v); }
+  $('#pinForm').addEventListener('submit', e => {
+    e.preventDefault();
+    const v = $('#pinInput').value.trim();
+    if (!/^\d{4,8}$/.test(v)) { $('#pinMsg').textContent = 'The PIN is 4 to 8 digits'; return; }
+    endPin(v);
+  });
+  $('#pinNo').addEventListener('click', () => endPin(null));
+  $('#pinSheet').addEventListener('click', e => { if (e.target.id === 'pinSheet') endPin(null); });
+  /** Run a request; when the PC asks for the PIN, ask for it and try again. Null = cancelled. */
+  async function withPin(title, run) {
+    let res = await run(), j = await res.json();
+    while (j.pin) {
+      const pin = await askPin(title, j.wrong || res.status === 429 ? j.error : '');
+      if (!pin) return null;
+      res = await run(pin); j = await res.json();
+    }
+    return j;
+  }
+
+  // ---------- profiles ----------
+  let who = { active: '', pin: false, profiles: [] }, whoOpen = null, whoArm = null;
+  function onProfiles(m) {
+    who = m;
+    const me = m.profiles.find(p => p.id === m.active);
+    $('#whoRowSub').textContent = me ? `${me.name} is watching${m.pin ? ' · PIN on' : ''}` : '';
+    drawWho();
+  }
+  async function whoDo(title, run, done) {
+    $('#whoMsg').textContent = 'Working…';
+    const r = await withPin(title, run).catch(() => ({ error: 'The PC did not answer' }));
+    $('#whoMsg').textContent = !r ? '' : r.error || done || '';
+    return !!(r && r.ok);
+  }
+  function drawWho() {
+    $('#pinSetText').textContent = who.pin ? 'Change PIN' : 'Set a PIN';
+    $('#pinSetSub').textContent = who.pin ? 'For locked apps and profiles' : 'Then hold an app in ▦ to lock it';
+    $('#pinOff').hidden = !who.pin;
+    $('#whoList').replaceChildren(...who.profiles.flatMap(p => {
+      const row = document.createElement('div'); row.className = 'who-item' + (p.id === who.active ? ' on' : '');
+      row.innerHTML = '<button class="who-go"><i></i><span><b></b><small></small></span></button><button class="who-more" aria-label="Profile options">⋯</button>';
+      const face = row.querySelector('i'); face.textContent = [...p.name][0].toUpperCase(); face.style.background = p.color;
+      row.querySelector('b').textContent = p.name;
+      row.querySelector('small').textContent = [p.id === who.active ? 'Watching now' : 'Tap to switch', p.ask ? 'asks for the PIN' : ''].filter(Boolean).join(' · ');
+      row.querySelector('.who-go').addEventListener('click', () => whoDo(`Open ${p.name}'s profile`, pin => api('/api/profiles/switch', { id: p.id, pin }), `${p.name} is watching`));
+      row.querySelector('.who-more').addEventListener('click', () => { whoOpen = whoOpen === p.id ? null : p.id; whoArm = null; drawWho(); });
+      if (whoOpen !== p.id) return [row];
+      const box = document.createElement('div'); box.className = 'who-edit';
+      const button = (text, fn, cls = '') => { const b = document.createElement('button'); b.textContent = text; b.className = cls; b.addEventListener('click', fn); box.append(b); };
+      const save = (body, done) => whoDo(`Change ${p.name}`, pin => api('/api/profiles/' + p.id, { ...body, pin }), done);
+      button('Rename', () => { const n = $('#whoName').value.trim(); if (!n) { $('#whoMsg').textContent = 'Type the new name below, then tap Rename'; return $('#whoName').focus(); } save({ name: n }, 'Renamed').then(ok => { if (ok) $('#whoName').value = ''; }); });
+      if (who.pin) button(p.ask ? "Don't ask for the PIN" : 'Ask for the PIN', () => save({ ask: !p.ask }, 'Saved'));
+      if (p.id !== 'main') button(whoArm === p.id ? 'Tap again: deletes its sign-ins too' : 'Delete', () => {
+        if (whoArm !== p.id) { whoArm = p.id; return drawWho(); }
+        whoArm = null; whoDo(`Delete ${p.name}`, pin => api('/api/profiles/' + p.id, { pin }, 'DELETE'), 'Deleted');
+      }, 'danger');
+      return [row, box];
+    }));
+  }
+  $('#whoRow').addEventListener('click', () => { $('#sysSheet').hidden = true; whoOpen = whoArm = null; $('#whoMsg').textContent = ''; drawWho(); $('#whoSheet').hidden = false; });
+  $('#whoAdd').addEventListener('click', async () => {
+    const name = $('#whoName').value.trim();
+    if (await whoDo('Add a profile', pin => api('/api/profiles', { name, pin }), `${name} added`)) $('#whoName').value = '';
+  });
+  $('#pinSet').addEventListener('click', async () => {
+    let cur;
+    if (who.pin) { cur = await askPin('Current PIN'); if (!cur) return; }
+    const next = await askPin(who.pin ? 'New PIN' : 'Choose a PIN', '4 to 8 digits'); if (!next) return;
+    if ((await askPin('Type the PIN again')) !== next) { $('#whoMsg').textContent = 'The PINs are not the same. Nothing changed'; return; }
+    const r = await (await api('/api/pin', { pin: cur, next })).json().catch(() => ({ error: 'The PC did not answer' }));
+    $('#whoMsg').textContent = r.ok ? 'PIN saved' : r.error;
+  });
+  $('#pinOff').addEventListener('click', () => whoDo('Remove the PIN', pin => api('/api/pin', { pin, next: null }), 'PIN removed'));
 
   // ---------- Live TV: pick a channel on the phone, watch it on the TV ----------
   const TV = { channels: [], favs: [], recents: [], dead: new Set(), guide: {}, country: '', custom: false, chip: 'all', loading: 0 };
@@ -499,9 +588,9 @@
   }
   async function playTv(c) {
     $('#tvMsg').textContent = 'Opening ' + c.name + '…';
-    const r = await api('/api/iptv/play', { url: c.url, country: c.country || TV.country }).catch(() => null);
+    const r = await withPin('Open Live TV', pin => api('/api/iptv/play', { url: c.url, country: c.country || TV.country, pin })).catch(() => ({ error: 'The TV did not answer' }));
     if (r && r.ok) return closeSheets();
-    $('#tvMsg').textContent = (r && (await r.json().catch(() => ({}))).error) || 'The TV did not answer';
+    $('#tvMsg').textContent = r ? r.error : '';
   }
   $('#tvBtn').addEventListener('click', async () => {
     document.querySelectorAll('.sheet').forEach(s => (s.hidden = true));
@@ -545,6 +634,7 @@
   function openOptions(t) {
     optTile = t; removeArmed = false;
     $('#optTitle').textContent = t.name;
+    $('#optLockText').textContent = t.locked ? 'Remove the lock' : 'Lock with PIN';
     $('#optMsg').textContent = '';
     document.querySelector('[data-opt="remove"]').classList.remove('armed');
     $('#appsSheet').hidden = true;
@@ -554,6 +644,12 @@
     const t = optTile; if (!t) return;
     const o = b.dataset.opt;
     if (o === 'open') return openApp(t);
+    if (o === 'lock') {
+      const r = await withPin(t.locked ? `Unlock ${t.name}` : `Lock ${t.name}`, pin => api(`/api/tiles/${t.id}/lock`, { on: !t.locked, pin })).catch(() => null);
+      if (r && r.ok) { t.locked = !t.locked; $('#optLockText').textContent = t.locked ? 'Remove the lock' : 'Lock with PIN'; }
+      $('#optMsg').textContent = !r ? '' : r.ok ? (t.locked ? 'Locked' : 'Lock removed') : r.nopin ? 'Set a PIN first: ⏻ → Profiles & PIN' : r.error;
+      return;
+    }
     if (o === 'remove') {
       if (!removeArmed) { removeArmed = true; b.classList.add('armed'); $('#optMsg').textContent = `Tap again to remove “${t.name}”`; return; }
       await api('/api/tiles/' + t.id, null, 'DELETE');
@@ -800,8 +896,9 @@
   $('#tOpen').addEventListener('click', async () => {
     const url = $('#tUrl').value.trim();
     if (!url) { $('#tMsg').textContent = 'Type a web address or something to search'; return; }
-    const r = await api('/api/open-url', { url, tv: $('#tTv').checked }).catch(() => null);
-    if (!r || !r.ok) { $('#tMsg').textContent = 'Type a web address or something to search'; return; }
+    const r = await withPin('Open this site', pin => api('/api/open-url', { url, tv: $('#tTv').checked, pin })).catch(() => ({ error: 1 }));
+    if (!r) return;
+    if (r.error) { $('#tMsg').textContent = 'Type a web address or something to search'; return; }
     closeSheets();
   });
   $('#tSave').addEventListener('click', async () => {

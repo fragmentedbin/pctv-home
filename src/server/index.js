@@ -16,6 +16,7 @@ const input = require('./lib/input');
 const browser = require('./lib/browser');
 const { noDpad } = require('./lib/dpad-sites');
 const { createSession } = require('./lib/session');
+const { createLock, lockKey } = require('./lib/lock');
 const { createIptv, COUNTRIES, isCountry, publicHost, UA: IPTV_UA } = require('./lib/iptv');
 const { createEpg, countryGuide } = require('./lib/epg');
 const { createHealth } = require('./lib/iptv-health');
@@ -57,7 +58,6 @@ function createServer(opts) {
   fs.mkdirSync(DATA, { recursive: true });
   const icons = createIcons(path.join(DATA, 'icons'));
   // "pay what you want": signed unlock codes, verified only here in the main process
-  const session = createSession(DATA);
   const supporter = opts.supporter === false ? null : createSupporter({ dataDir: DATA });
 
   // ---------- persistent config + tiles ----------
@@ -70,25 +70,59 @@ function createServer(opts) {
   // built-in apps that live on this server get the real port in their address
   const local = u => (u && u[0] === '/') ? `http://localhost:${PORT}${u}` : u;
   const defaults = () => structuredClone(DEFAULT_TILES).map(t => ({ ...t, url: local(t.url), ...(t.icon && { icon: local(t.icon) }) }));
-  let tiles = readJSON('tiles.json', null) || defaults();
-  tiles = tiles.map(t => t.builtin ? { ...t, ...(defaults().find(d => d.id === t.id) || {}) } : t);
+
+  // ---------- profiles ----------
+  // Everyone watching can have their own apps, logins, Live TV favourites and history. The first profile
+  // ("main") uses the files that were always there; the others live in profiles/<id>/.
+  const PROFILE_COLORS = ['#14b8a6', '#6d5dfc', '#f59e0b', '#ec4899', '#3b82f6', '#22c55e', '#ef4444', '#a78bfa'];
+  const PROFILES_MAX = 8;
+  if (!Array.isArray(config.profiles) || !config.profiles.length) config.profiles = [{ id: 'main', name: 'Home', color: PROFILE_COLORS[0] }];
+  if (!config.profiles.some(p => p.id === config.profile)) config.profile = 'main';
+  const profileFile = (id, f) => id === 'main' ? f : path.join('profiles', id, f);
+  const browserDir = id => path.join(DATA, profileFile(id, 'browser-profile'));
+  let tiles, prefs, session;   // of the active profile; prefs = Live TV country, last channel, favourites, history, locks
+  const savePrefs = () => prefs === config ? writeJSON('config.json', config) : writeJSON(profileFile(config.profile, 'prefs.json'), prefs);
+  const saveTiles = () => writeJSON(profileFile(config.profile, 'tiles.json'), tiles);
   // built-in apps added in a newer version show up once for existing users (and stay gone if removed)
   const NEWEST = ['iptv']; // apps added in this version; older ones the user may have removed on purpose
-  {
-    const seen = new Set(config.knownBuiltins || DEFAULT_TILES.map(d => d.id).filter(id => !NEWEST.includes(id)));
+  function loadProfile() {
+    const id = config.profile;
+    fs.mkdirSync(path.join(DATA, profileFile(id, '.')), { recursive: true });
+    prefs = id === 'main' ? config : readJSON(profileFile(id, 'prefs.json'), {});
+    session = createSession(path.join(DATA, profileFile(id, '.')));
+    const saved = readJSON(profileFile(id, 'tiles.json'), null);
+    tiles = (saved || defaults()).map(t => t.builtin ? { ...t, ...(defaults().find(d => d.id === t.id) || {}) } : t);
+    const seen = new Set(prefs.knownBuiltins || DEFAULT_TILES.map(d => d.id).filter(x => !NEWEST.includes(x)));
     const fresh = defaults().filter(d => !seen.has(d.id) && !tiles.some(t => t.id === d.id));
     if (fresh.length) {
       const at = tiles.findIndex(t => t.id === 'netflix');
       tiles.splice(at >= 0 ? at + 1 : tiles.length, 0, ...fresh);
-      writeJSON('tiles.json', tiles); // saved now: the app restarts on code changes in dev, and "seen" must never get ahead of the file
+      saveTiles(); // saved now: the app restarts on code changes in dev, and "seen" must never get ahead of the file
     }
-    config.knownBuiltins = DEFAULT_TILES.map(d => d.id);
-    writeJSON('config.json', config);
+    prefs.knownBuiltins = DEFAULT_TILES.map(d => d.id);
+    savePrefs();
   }
-  const saveTiles = () => writeJSON('tiles.json', tiles);
-  // what belongs to the person watching: Live TV country, last channel, favourites and history
-  const prefs = config;
-  const savePrefs = () => writeJSON('config.json', config);
+  loadProfile();
+  writeJSON('config.json', config);
+
+  // ---------- parental lock ----------
+  const lock = createLock({ load: () => config.pin, save: v => { if (v) config.pin = v; else delete config.pin; writeJSON('config.json', config); } });
+  const keyOf = url => lockKey(url);
+  const lockedKey = url => { const k = keyOf(url); return k && lock.enabled() && (prefs.locks || []).includes(k) ? k : ''; };
+  const refusePin = (res, r) => res.status(r === 'wait' ? 429 : 423).json({ ok: false, pin: true, wrong: r === 'wrong-pin',
+    error: r === 'wait' ? 'Too many tries. Wait a minute' : r === 'wrong-pin' ? 'Wrong PIN' : 'Enter the PIN' });
+  /** True when the request may go on; otherwise the answer (423 "enter the PIN") has been sent. */
+  function pinOk(req, res) {
+    const pin = req.body?.pin, r = lock.check(pin);
+    if (r === 'ok') return true;
+    refusePin(res, r === 'wrong' && pin ? 'wrong-pin' : r); return false;
+  }
+  function mayOpen(url, req, res) {
+    const k = lockedKey(url);
+    if (!k || lock.isOpen(k)) return true;
+    if (!pinOk(req, res)) return false;
+    lock.unlock(k); return true;
+  }
 
   // ---------- network helpers ----------
   function lanIp() {
@@ -199,6 +233,7 @@ function createServer(opts) {
   app.post('/api/iptv/play', auth, async (req, res) => {
     const code = countryOf(req.body?.country), c = await findChannel(String(req.body?.url || ''), code);
     if (!c) return res.status(404).json({ error: 'unknown channel' });
+    if (!mayOpen(local('/iptv'), req, res)) return;
     if (displayIsOff) wakeDisplay();
     let at = ''; try { at = new URL(await browser.currentUrl()).pathname; } catch {}
     if (at === '/iptv') broadcast({ t: 'iptv-tune', channel: c });
@@ -262,7 +297,7 @@ function createServer(opts) {
     } catch (e) { res.status(400).json({ error: e.message }); }
   });
 
-  app.get('/api/tiles', auth, (req, res) => res.json(tiles));
+  app.get('/api/tiles', auth, (req, res) => res.json(tiles.map(t => ({ ...t, ...(lockedKey(t.url) && { locked: true }) }))));
   app.post('/api/tiles', auth, (req, res) => {
     let { name, url, color, tv, icon } = req.body || {};
     name = String(name || '').trim().slice(0, 40);
@@ -316,6 +351,7 @@ function createServer(opts) {
   app.post('/api/open', auth, async (req, res) => {
     const tile = tiles.find(t => t.id === req.body?.id);
     if (!tile) return res.status(404).json({ error: 'no tile' });
+    if (!mayOpen(tile.url, req, res)) return;
     try { await browser.open(tile.url, tile.tv); res.json({ ok: true, via: 'cdp' }); }
     catch (e) { res.json({ ok: false, url: tile.url }); } // launcher falls back to location.href
   });
@@ -324,6 +360,7 @@ function createServer(opts) {
   app.post('/api/open-url', auth, async (req, res) => {
     const url = resolveAddress(req.body?.url); // a web address, or a Google search for anything else
     if (!url) return res.status(400).json({ error: 'Type a web address or something to search' });
+    if (!mayOpen(url, req, res)) return;
     try { await browser.open(url, !!req.body?.tv); res.json({ ok: true, via: 'cdp' }); }
     catch { res.json({ ok: false, url }); }
   });
@@ -393,6 +430,7 @@ function createServer(opts) {
     ws.send(JSON.stringify({ t: 'padmode', touch: touchOnly }));
     { const u = opts.app?.getUpdate?.(); if (u) ws.send(JSON.stringify({ t: 'update', ...u })); }
     ws.send(JSON.stringify(timerState()));
+    ws.send(JSON.stringify({ t: 'profiles', ...profileInfo() }));
     if (stats.get()) ws.send(JSON.stringify({ t: 'stats', ...stats.get() }));
     if (supporter?.enabled) {
       // phones may get the support prompt (never the TV); at most every few days
@@ -481,12 +519,98 @@ function createServer(opts) {
   }
   browser.events.on('url', updateTouchOnly);
 
+  // The lock follows the site, not the tile: a link or a search result that leads there goes back Home.
+  function enforceLock(url) {
+    const k = lockedKey(url);
+    if (!k || lock.isOpen(k)) return;
+    console.log('[lock] blocked', k);
+    broadcast({ t: 'locked', name: tiles.find(t => keyOf(t.url) === k)?.name || k });
+    browser.open(`http://localhost:${PORT}/`).catch(() => {});
+  }
+  browser.events.on('url', enforceLock);
+  const lockTimer = setInterval(() => lock.touch(keyOf(browser.lastUrl())), 10000);
+
+  // ---------- profiles + PIN (TV and phone) ----------
+  const profileInfo = () => ({ active: config.profile, pin: lock.enabled(), max: PROFILES_MAX,
+    profiles: config.profiles.map(({ id, name, color, ask }) => ({ id, name, color, ask: !!ask && lock.enabled() })) });
+  const profilesChanged = () => broadcast({ t: 'profiles', ...profileInfo() });
+  const cleanName = n => String(n || '').trim().replace(/\s+/g, ' ').slice(0, 24);
+  let switching = false;
+  app.get('/api/profiles', auth, (req, res) => res.json(profileInfo()));
+  app.post('/api/profiles/switch', auth, async (req, res) => {
+    const p = config.profiles.find(x => x.id === req.body?.id);
+    if (!p) return res.status(404).json({ error: 'no such profile' });
+    if (p.id === config.profile && !browser.isIncognito()) return res.json({ ok: true });
+    if (switching) return res.status(409).json({ error: 'Already switching' });
+    if (p.ask && !pinOk(req, res)) return;
+    switching = true;
+    const before = config.profile;
+    const use = id => { config.profile = id; loadProfile(); writeJSON('config.json', config); };
+    try {
+      broadcast({ t: 'switching', name: p.name });
+      lock.lockAll(); use(p.id);           // first, so the reopened home screen already shows their apps
+      await browser.setProfile(browserDir(p.id));
+      res.json({ ok: true });
+    } catch (e) { use(before); res.status(500).json({ error: e.message }); }
+    finally { switching = false; profilesChanged(); broadcast({ t: 'tiles' }); broadcast({ t: 'iptv' }); }
+  });
+  app.post('/api/profiles', auth, (req, res) => {
+    const name = cleanName(req.body?.name);
+    if (!name) return res.status(400).json({ error: 'Type a name' });
+    if (config.profiles.length >= PROFILES_MAX) return res.status(400).json({ error: `Up to ${PROFILES_MAX} profiles` });
+    if (!pinOk(req, res)) return;
+    const color = PROFILE_COLORS.find(c => !config.profiles.some(p => p.color === c)) || PROFILE_COLORS[0];
+    const p = { id: crypto.randomBytes(4).toString('hex'), name, color };
+    config.profiles.push(p); writeJSON('config.json', config); profilesChanged();
+    res.json({ ok: true, id: p.id });
+  });
+  // rename, or ask for the PIN before this profile opens
+  app.post('/api/profiles/:id', auth, (req, res) => {
+    const p = config.profiles.find(x => x.id === req.params.id);
+    if (!p) return res.status(404).json({ error: 'no such profile' });
+    if (!pinOk(req, res)) return;
+    const name = cleanName(req.body?.name);
+    if (name) p.name = name;
+    if (typeof req.body?.ask === 'boolean') { if (req.body.ask && lock.enabled()) p.ask = true; else delete p.ask; }
+    writeJSON('config.json', config); profilesChanged();
+    res.json({ ok: true });
+  });
+  app.delete('/api/profiles/:id', auth, (req, res) => {
+    const p = config.profiles.find(x => x.id === req.params.id);
+    if (!p) return res.status(404).json({ error: 'no such profile' });
+    if (p.id === 'main') return res.status(400).json({ error: 'The first profile can only be renamed' });
+    if (p.id === config.profile) return res.status(400).json({ error: 'Switch to another profile first' });
+    if (!pinOk(req, res)) return;
+    try { fs.rmSync(path.join(DATA, 'profiles', p.id), { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); }
+    catch (e) { return res.status(500).json({ error: 'Could not delete its files: ' + e.message }); }
+    config.profiles = config.profiles.filter(x => x !== p); writeJSON('config.json', config); profilesChanged();
+    res.json({ ok: true });
+  });
+  // set, change or remove ({ next: null }) the PIN
+  app.post('/api/pin', auth, (req, res) => {
+    if (!pinOk(req, res)) return;
+    try { lock.set(req.body?.next === null ? null : String(req.body?.next ?? '')); } catch (e) { return res.status(400).json({ error: e.message }); }
+    if (!lock.enabled()) { for (const p of config.profiles) delete p.ask; writeJSON('config.json', config); }
+    profilesChanged(); broadcast({ t: 'tiles' });
+    res.json({ ok: true });
+  });
+  // lock or unlock an app in this profile
+  app.post('/api/tiles/:id/lock', auth, (req, res) => {
+    const t = tiles.find(x => x.id === req.params.id), k = t && keyOf(t.url);
+    if (!k) return res.status(404).json({ error: 'no tile' });
+    if (!lock.enabled()) return res.status(400).json({ error: 'Set a PIN first', nopin: true });
+    if (!pinOk(req, res)) return;
+    prefs.locks = [...(prefs.locks || []).filter(x => x !== k), ...(req.body?.on ? [k] : [])];
+    savePrefs(); lock.lockAll(); broadcast({ t: 'tiles' });
+    res.json({ ok: true });
+  });
+
   // "Continue where you left off": remember the page + video position every few seconds (never in
   // incognito), and offer to reopen it - automatically after the app restarted itself (an update).
   const sessionTimer = setInterval(async () => {
-    if (!browser.connected() || browser.isIncognito()) return;
-    const s = await browser.snapshot();
-    if (s) session.save(s);
+    if (!browser.connected() || browser.isIncognito() || switching) return;
+    const mine = session, s = await browser.snapshot();
+    if (s && mine === session) mine.save(s); // someone else may have taken over meanwhile
   }, 10000);
   const resumable = () => {
     if (browser.isIncognito()) return null;
@@ -497,6 +621,7 @@ function createServer(opts) {
   app.post('/api/session/resume', localOnly, async (req, res) => {
     const s = session.load();
     if (!s || browser.isIncognito()) return res.json({ ok: false });
+    if (!mayOpen(s.url, req, res)) return;
     try { await browser.open(session.resumeUrl(s), !!s.tv); res.json({ ok: true }); }
     catch (e) { res.status(500).json({ ok: false, msg: e.message }); }
   });
@@ -507,7 +632,7 @@ function createServer(opts) {
       if (!browser.connected()) return;
       clearInterval(t);
       const s = session.load();
-      if (!s || browser.isIncognito()) return;
+      if (!s || browser.isIncognito() || lockedKey(s.url)) return;
       // the kiosk browser may still be on that very site (it survives an app restart): leave it alone
       const cur = browser.lastUrl();
       try { if (cur && new URL(cur).hostname === new URL(s.url).hostname) return; } catch {}
@@ -532,6 +657,7 @@ function createServer(opts) {
   app.post('/api/nowplaying/:a', auth, async (req, res) => {
     const a = req.params.a;
     try {
+      if (a === 'resume' && !mayOpen(await browser.parkedUrl(), req, res)) return;
       if (a === 'resume') { if (!(await browser.resume())) return res.json({ ok: false }); }
       else if (a === 'stop') await browser.stopParked();
       else if (a === 'toggle') await doPlayPause();
@@ -651,7 +777,8 @@ function createServer(opts) {
         browser.init({
           home: `http://localhost:${PORT}/`,
           kiosk: !!opts.kiosk,
-          profileDir: path.join(DATA, 'browser-profile'),
+          profileDir: browserDir('main'),
+          personDir: browserDir(config.profile),
           browserPath: opts.browserPath,
           browserPreference: opts.browserPreference,
           youtubeFill: opts.youtubeFill,
@@ -668,6 +795,8 @@ function createServer(opts) {
   function stop() {
     try { watcher?.close(); } catch {}
     clearInterval(mediaTimer);
+    clearInterval(lockTimer);
+    browser.events.off('url', enforceLock);
     clearTimeout(sleepTimer?.t);
     clearInterval(nowTimer);
     clearInterval(sessionTimer);

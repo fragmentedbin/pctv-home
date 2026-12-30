@@ -5,6 +5,8 @@
   const delDlg = $('#delDlg');
   const screenDlg = $('#screenDlg');
   const optDlg = $('#optDlg');
+  const whoDlg = $('#whoDlg');
+  const pinDlg = $('#pinDlg');
   const DEFAULT_COLOR = '#2b2f3a';
   const COLORS = [DEFAULT_COLOR, '#1db954', '#e50914', '#1f80e0', '#7b2cbf', '#ff6d00', '#00897b', '#c2185b'];
 
@@ -126,6 +128,7 @@
       img.src = `/api/icon/${t.id}`;
     }
     if (t.id === movingId) el.classList.add('moving');
+    if (t.locked) el.classList.add('locked');
     el.addEventListener('click', () => (movingId ? endMove() : openTile(t)));
     el.addEventListener('contextmenu', e => { e.preventDefault(); openOptions(t); });
     return el;
@@ -186,7 +189,7 @@
   }
 
   // ---------- focus / spatial navigation ----------
-  const activeLayer = () => (!addDlg.hidden ? addDlg : !delDlg.hidden ? delDlg : !screenDlg.hidden ? screenDlg : !optDlg.hidden ? optDlg : $('#main'));
+  const activeLayer = () => (!pinDlg.hidden ? pinDlg : !whoDlg.hidden ? whoDlg : !addDlg.hidden ? addDlg : !delDlg.hidden ? delDlg : !screenDlg.hidden ? screenDlg : !optDlg.hidden ? optDlg : $('#main'));
   const visible = el => el.getClientRects().length > 0; // hidden chips must not steal the focus
   const layerItems = () => activeLayer() === $('#main')
     ? [...document.querySelectorAll('.top .focusable'), ...document.querySelectorAll('#np:not([hidden]) .focusable'), ...$('#main').querySelectorAll('.focusable')].filter(visible)
@@ -258,12 +261,11 @@
     showSplash.t = setTimeout(() => (s.hidden = true), 8000);
   }
   async function openTile(t) {
-    showSplash(t);
+    if (!t.locked) showSplash(t);
     try {
-      const r = await (await fetch('/api/open', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: t.id }),
-      })).json();
-      if (!r.ok) location.href = t.url; // no DevTools connection: plain navigation
+      const r = await withPin(`Open ${t.name}`, pin => { if (pin) showSplash(t); return post('/api/open', { id: t.id, pin }); });
+      if (!r) return;
+      if (!r.ok) location.href = r.url || t.url; // no DevTools connection: plain navigation
     } catch { location.href = t.url; }
   }
 
@@ -304,9 +306,85 @@
     if (!t || movingId) return;
     optTile = t;
     $('#optTitle').textContent = t.name;
+    $('#optLockText').textContent = t.locked ? 'Remove the lock' : 'Lock with PIN';
+    $('#optLockSub').textContent = t.locked ? 'Opens without the PIN again' : 'Ask for the PIN before it opens';
     optDlg.hidden = false;
     setFocus($('#optOpen'));
   }
+  $('#optLock').addEventListener('click', async () => {
+    const t = optTile; if (!t) return;
+    closeDialogs();
+    const r = await withPin(t.locked ? `Unlock ${t.name}` : `Lock ${t.name}`, pin => post(`/api/tiles/${t.id}/lock`, { on: !t.locked, pin }));
+    if (r) toast(r.ok ? (t.locked ? `“${t.name}” opens without the PIN` : `“${t.name}” now needs the PIN`) : r.nopin ? 'Set a PIN on the phone first: ⏻ → Profiles' : r.error);
+  });
+
+  // ---------- PIN ----------
+  const post = (url, body) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
+  let pinDone = null, pinText = '';
+  /** Run a request; when the server asks for the PIN, ask for it and try again. Null = the person cancelled. */
+  async function withPin(title, run) {
+    let res = await run();
+    let j = await res.json();
+    while (j.pin) {
+      $('#splash').hidden = true;
+      const pin = await askPin(title, j.wrong || res.status === 429 ? j.error : '');
+      if (!pin) return null;
+      res = await run(pin); j = await res.json();
+    }
+    return j;
+  }
+  function drawPin() {
+    $('#pinDots').textContent = '●'.repeat(pinText.length) + '○'.repeat(Math.max(0, 4 - pinText.length));
+  }
+  function pinKey(k) {
+    if (k === 'ok') { if (pinText.length >= 4) return endPin(pinText); $('#pinMsg').textContent = 'The PIN has at least 4 digits'; return; }
+    $('#pinMsg').textContent = '';
+    if (k === 'del') pinText = pinText.slice(0, -1); else if (pinText.length < 8) pinText += k;
+    drawPin();
+  }
+  function endPin(v) { const f = pinDone; pinDone = null; pinDlg.hidden = true; closeDialogs(); f?.(v); }
+  function askPin(title, msg) {
+    pinText = ''; $('#pinTitle').textContent = title; $('#pinMsg').textContent = msg; drawPin();
+    $('#pinPad').replaceChildren(...['1', '2', '3', '4', '5', '6', '7', '8', '9', 'del', '0', 'ok'].map(k => {
+      const b = document.createElement('button'); b.className = 'focusable' + (k === 'ok' ? ' primary' : ''); b.textContent = k === 'del' ? '⌫' : k === 'ok' ? 'OK' : k;
+      b.addEventListener('click', () => pinKey(k)); return b;
+    }));
+    pinDlg.hidden = false;
+    setFocus($('#pinPad').children[4]);          // 5: the middle, so every digit is close
+    return new Promise(done => { pinDone = done; });
+  }
+  $('#pinCancel').addEventListener('click', () => endPin(null));
+
+  // ---------- profiles ----------
+  let who = { active: '', profiles: [] };
+  function renderWho(m) {
+    who = m;
+    const me = m.profiles.find(p => p.id === m.active) || {};
+    $('#whoText').textContent = me.name || 'Profile'; $('#whoDot').style.background = me.color || '';
+  }
+  async function openWho() {
+    try { renderWho(await (await fetch('/api/profiles')).json()); } catch {}
+    $('#whoList').replaceChildren(...who.profiles.map(p => {
+      const b = document.createElement('button'); b.className = 'who-opt focusable' + (p.id === who.active ? ' now' : '');
+      b.innerHTML = '<i></i><b></b><small></small>';
+      const face = b.querySelector('i'); face.textContent = initials(p.name); face.style.background = p.color;
+      b.querySelector('b').textContent = p.name; b.querySelector('small').textContent = p.id === who.active ? 'Watching now' : p.ask ? 'PIN' : '';
+      b.addEventListener('click', async () => {
+        closeDialogs();
+        if (p.id === who.active && !document.body.classList.contains('incognito')) return;
+        try { // the browser restarts with that profile, so this page usually goes away before the reply
+          const r = await withPin(`Open ${p.name}'s profile`, pin => post('/api/profiles/switch', { id: p.id, pin }));
+          if (r && !r.ok) toast(r.error);
+        } catch {}
+      });
+      return b;
+    }));
+    whoDlg.hidden = false;
+    setFocus($('#whoList').querySelector('.now') || $('#whoList').firstChild);
+  }
+  $('#whoBtn').addEventListener('click', openWho);
+  $('#whoCancel').addEventListener('click', closeDialogs);
+
   function focusedTile() {
     const i = focused?.dataset.index;
     return i !== undefined && focused.classList.contains('tile') ? tiles[+i] : null;
@@ -343,11 +421,10 @@
   $('#addOpen').addEventListener('click', async () => {
     const url = $('#fUrl').value.trim();
     if (!url) return setFocus($('#fUrl'));
-    const r = await fetch('/api/open-url', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url, tv: $('#fTv').checked }),
-    }).catch(() => null);
-    if (!r || !r.ok) { toast('Type a web address or something to search'); return setFocus($('#fUrl')); }
-    const j = await r.json();
+    const tv = $('#fTv').checked;
+    const j = await withPin('Open this site', pin => post('/api/open-url', { url, tv, pin })).catch(() => ({ error: 1 }));
+    if (!j) return;
+    if (j.error) { toast('Type a web address or something to search'); return setFocus($('#fUrl')); }
     closeDialogs();
     if (!j.ok) location.href = j.url; // no DevTools connection: plain navigation
   });
@@ -368,7 +445,8 @@
     if (name) toast(`“${name}” removed`);
   }
   function closeDialogs() {
-    addDlg.hidden = true; delDlg.hidden = true; screenDlg.hidden = true; optDlg.hidden = true;
+    addDlg.hidden = true; delDlg.hidden = true; screenDlg.hidden = true; optDlg.hidden = true; whoDlg.hidden = true;
+    if (!pinDlg.hidden) return endPin(null);
     const items = layerItems();
     setFocus(items[Math.min(lastMainFocus, items.length - 1)]);
   }
@@ -486,7 +564,7 @@
     art.classList.toggle('has-art', !!np.art);
   }
   $('#npToggle').addEventListener('click', () => npPost('toggle'));
-  $('#npOpen').addEventListener('click', async () => { const r = await npPost('resume'); if (!r.ok) toast('That app is no longer open'); });
+  $('#npOpen').addEventListener('click', async () => { const r = await withPin('Open this app', pin => post('/api/nowplaying/resume', { pin })).catch(() => ({})); if (r && !r.ok) toast('That app is no longer open'); });
   $('#npStop').addEventListener('click', async () => { await npPost('stop'); toast('Stopped'); });
 
   // ---------- app updates ----------
@@ -523,6 +601,10 @@
       if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') shiftMoving(e.key === 'ArrowLeft' ? -1 : 1);
       else if (['Enter', 'Escape', 'Backspace', 'ArrowUp', 'ArrowDown'].includes(e.key)) endMove();
       return;
+    }
+    if (!pinDlg.hidden) { // digits can be typed too
+      if (/^\d$/.test(e.key)) { e.preventDefault(); return pinKey(e.key); }
+      if (e.key === 'Backspace' && pinText) { e.preventDefault(); return pinKey('del'); }
     }
     switch (e.key) {
       case 'ContextMenu':
@@ -580,6 +662,8 @@
       let m; try { m = JSON.parse(ev.data); } catch { return; }
       if (m.t === 'tiles') loadTiles(true);
       if (m.t === 'remotes') setRemotes(m.n);
+      if (m.t === 'profiles') renderWho(m);
+      if (m.t === 'switching') toast(`Switching to ${m.name}…`);
       if (m.t === 'restarting') toast('Restarting launcher…');
       if (m.t === 'stats') renderStats(m);
       if (m.t === 'update') renderUpdate(m);
@@ -614,7 +698,7 @@
   }
   $('#resumeBtn').addEventListener('click', async () => {
     toast('Opening where you left off…');
-    try { const r = await (await fetch('/api/session/resume', { method: 'POST' })).json(); if (!r.ok) { toast('Nothing to continue'); loadResume(); } } catch {}
+    try { const r = await withPin('Continue watching', pin => post('/api/session/resume', { pin })); if (r && !r.ok) { toast('Nothing to continue'); loadResume(); } } catch {}
   });
 
   // ---------- screensaver / low power ----------

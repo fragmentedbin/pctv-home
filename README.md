@@ -31,6 +31,11 @@ A laptop or mini-PC plugged into a TV is a great media player, until you have to
 - **YouTube's TV interface** (youtube.com/tv) in full screen
 - **Add any website** as a tile, or just open a link once without saving it, from the TV or your phone. Type it like a browser address bar: `netflix.com`, or just words to search Google
 - **Hold OK for app options**: open, move (← → to reorder) or remove an app. On the phone, hold an app in the ▦ list
+- **Live TV**: free channels by country, with favourites, recent channels and a programme guide where one is published. Channels that don't work are moved out of the way automatically
+- **Channel list on the phone**: search channels or programmes, tap to watch on the TV
+- **Sleep timer**: pause and turn the screen off, or put the PC to sleep, after 15 minutes to 2 hours
+- **Profiles**: everyone gets their own apps, sign-ins, Live TV favourites and history
+- **Parental PIN**: lock apps in a profile, or ask for the PIN before a profile opens
 - **PC status on both screens**: battery, Wi-Fi name, signal, and ping
 - **Incognito mode** for guests: one press restarts the TV browser with an empty profile (no logins, history or cookies). Turning it off brings your accounts back and deletes everything from the session
 - **Power controls**: reload the page, restart, sleep, restart or shut down the PC from your phone
@@ -83,13 +88,14 @@ The first time you open each service, sign in on the TV. Your logins are kept.
 | Remote | Does |
 |---|---|
 | D-pad / OK | Move and select (hold the arrows to repeat) |
-| Hold OK | App options on TV Home: open, move, remove |
+| Hold OK | App options on TV Home: open, move, lock, remove · in Live TV: add to favourites |
 | Back / Home | Go back · return to the home screen |
 | ▶❚❚ · − 🔇 + | Play/pause · volume |
 | Touchpad | Drag = move, tap = click, two-finger tap = right-click, two-finger drag = scroll |
 | ⌨ | Type on the TV (pops up automatically on text fields) |
-| ▦ | Open an app straight from the phone |
-| ↻ · ⏻ | Restart PCTV Home · system menu (incognito, sleep, restart, shut down) |
+| 📺 | Live TV channels: search, favourites, tap to watch |
+| ▦ | Open an app straight from the phone (hold an app to move, lock or remove it) |
+| ↻ · ⏻ | Restart PCTV Home · system menu (profiles and PIN, sleep timer, incognito, sleep, restart, shut down) |
 
 ## Troubleshooting
 
@@ -126,6 +132,13 @@ TV Home uses its own browser profile, so settings from your everyday Chrome or E
 On Windows, Netflix in Chrome is limited to 720p; Edge supports 1080p and 4K. In the control panel, set **Browser for streaming** to **Microsoft Edge**.
 </details>
 
+<details><summary><b>I forgot the PIN</b></summary>
+
+Quit PCTV Home, open `config.json` in its data folder (Windows: `%APPDATA%\PCTV Home`, macOS: `~/Library/Application Support/PCTV Home/data`), delete the `"pin"` entry and start it again.
+
+The PIN keeps children out of apps on the TV. It isn't protection against someone who can use the PC itself.
+</details>
+
 <details><summary><b>No Wi-Fi name or signal shown</b></summary>
 
 Windows 11 24H2+ and macOS 14.4+ only share Wi-Fi details with apps when **Location** is turned on. Ping and battery still work without it.
@@ -141,7 +154,7 @@ Phone (web remote) ──Wi-Fi──▶ PCTV Home app (tray / menu bar)
                                    └─ YouTube TV, Netflix, Disney+, any site…
 ```
 
-Everything stays on your network. There's no account, no cloud and no tracking. A random pairing key in the QR code keeps other devices on the network from controlling your PC; make a new one in the control panel at any time.
+Your data stays on your network. There's no account, no cloud and no tracking. Live TV downloads public channel lists ([iptv-org](https://github.com/iptv-org/iptv)) and programme guides (epgshare01.online), and tests the channels in the background. A random pairing key in the QR code keeps other devices on the network from controlling your PC; make a new one in the control panel at any time.
 
 ## Development
 

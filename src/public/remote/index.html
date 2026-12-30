@@ -114,6 +114,7 @@
       </div>
       <button class="sys upd-row" id="updRow" hidden><b id="updTitle"></b><small id="updSub"></small></button>
       <button class="sys sup-row" id="supRow" hidden><b id="supRowTitle"></b><small id="supRowSub"></small></button>
+      <button class="sys who-row" id="whoRow"><b>Profiles &amp; PIN</b><small id="whoRowSub"></small></button>
       <button class="sys incog" id="incogSys" data-sys="incognito-toggle"><b id="incogSysTitle">Incognito mode</b><small id="incogSysSub">Private session on the TV. No logins or history are kept</small></button>
       <div class="sys-screens" id="sysTimer">
         <small id="timerLabel">Sleep timer</small>
@@ -135,6 +136,32 @@
       <button class="sys cancel" id="sysCancel" data-sys="cancel-power" hidden><b>Cancel restart / shutdown</b></button>
       <button class="link" data-close>Close</button>
     </div>
+  </div>
+
+  <!-- profiles + PIN -->
+  <div class="sheet" id="whoSheet" hidden>
+    <div class="sheet-card">
+      <h3>Who's watching?</h3>
+      <div class="who-list" id="whoList"></div>
+      <div class="sheet-row"><input id="whoName" type="text" maxlength="24" autocomplete="off" placeholder="New profile name"><button id="whoAdd" class="primary">Add</button></div>
+      <p class="kb-note">Each profile has its own apps, sign-ins and Live TV favourites.</p>
+      <div class="sys-group">
+        <button class="sys" id="pinSet"><b id="pinSetText">Set a PIN</b><small id="pinSetSub"></small></button>
+        <button class="sys danger" id="pinOff"><b>Remove PIN</b><small>Unlocks everything</small></button>
+      </div>
+      <p id="whoMsg" class="msg"></p>
+      <button class="link" data-close>Close</button>
+    </div>
+  </div>
+
+  <!-- PIN prompt (on top of the other sheets) -->
+  <div class="sheet pin" id="pinSheet" hidden>
+    <form class="sheet-card" id="pinForm">
+      <h3 id="pinTitle">Enter the PIN</h3>
+      <input id="pinInput" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="8" autocomplete="off" placeholder="4 to 8 digits">
+      <p id="pinMsg" class="msg"></p>
+      <div class="sheet-row"><button type="button" id="pinNo">Cancel</button><button type="submit" class="primary">OK</button></div>
+    </form>
   </div>
 
   <!-- live TV sheet -->
@@ -215,12 +242,15 @@
         <button data-opt="first"><b>Move to the front</b></button>
         <button data-opt="left"><b>Move left</b><small>One place earlier</small></button>
         <button data-opt="right"><b>Move right</b><small>One place later</small></button>
+        <button data-opt="lock"><b id="optLockText">Lock with PIN</b><small>Ask for the PIN before it opens in this profile</small></button>
         <button data-opt="remove" class="danger"><b>Remove from Home</b><small>Tap again to confirm</small></button>
       </div>
       <p id="optMsg" class="msg"></p>
       <button class="link" data-close>Close</button>
     </div>
   </div>
+
+  <div id="notice" class="notice" role="status" hidden></div>
 
   <div id="noKey" class="nokey" hidden>
     <img src="/brand/logo-192.png" alt="" style="width:88px;height:88px;border-radius:22px;margin-bottom:12px">

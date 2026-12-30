@@ -347,3 +347,19 @@ html.saving *, html.saving *::before, html.saving *::after { animation: none !im
 /* chips never wrap, and the remote chip keeps one width whatever it says, so the top bar doesn't shift */
 .chip, .chip > * { white-space: nowrap; }
 #remoteChip { min-width: 12.8em; justify-content: center; }
+
+/* profiles, PIN lock */
+.who-dot { width: 1.05em; height: 1.05em; border-radius: 50%; background: #14b8a6; flex: none; }
+#whoText { max-width: 9em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tile.locked .card::after { content: ''; position: absolute; top: 10px; right: 10px; width: 30px; height: 30px; border-radius: 50%; background: rgba(0,0,0,.6)
+  url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.2" stroke-linecap="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 018 0v3"/></svg>') center / 17px no-repeat; }
+.who-list { display: flex; flex-wrap: wrap; justify-content: center; gap: 18px; padding: 8px 0 22px; }
+.who-opt { width: 138px; padding: 16px 8px 12px; border-radius: 18px; background: rgba(255,255,255,.05); border: 2px solid transparent; color: inherit; font: inherit; display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.who-opt i { width: 72px; height: 72px; border-radius: 50%; display: grid; place-items: center; font-style: normal; font-size: 32px; font-weight: 700; color: #fff; }
+.who-opt b { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 18px; font-weight: 600; }
+.who-opt small { min-height: 1.3em; font-size: 13px; opacity: .65; }
+.who-opt.focused { border-color: #fff; background: rgba(255,255,255,.14); outline: none; }
+.pin .dlg-head { text-align: center; } .pin-dots { font-size: 26px; letter-spacing: .4em; margin: 10px 0 2px .4em; } .pin-msg { min-height: 1.4em; margin: 0; }
+.pin-pad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 6px auto 20px; width: min(320px, 100%); }
+.pin-pad button { height: 62px; border-radius: 14px; border: 2px solid transparent; background: rgba(255,255,255,.08); color: inherit; font: 600 24px inherit; font-family: inherit; }
+.pin-pad button.focused { border-color: #fff; background: rgba(255,255,255,.2); outline: none; }

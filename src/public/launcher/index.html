@@ -21,6 +21,10 @@
       <span><b>PCTV</b> Home</span>
     </div>
     <div class="top-right">
+      <button class="chip chip-btn focusable" id="whoBtn" aria-label="Profiles: who is watching">
+        <i class="who-dot" id="whoDot"></i><span id="whoText">Profile</span>
+        <svg class="caret" viewBox="0 0 24 24"><path d="M7 10l5 5 5-5"/></svg>
+      </button>
       <button class="chip chip-btn focusable" id="screenBtn" aria-label="Choose screen" hidden>
         <svg viewBox="0 0 24 24"><rect x="2.5" y="4" width="13" height="9" rx="1.5"/><rect x="9.5" y="9" width="12" height="9" rx="1.5"/><path d="M13 21h5"/></svg>
         <span id="screenBtnText">Screen</span>
@@ -167,9 +171,35 @@
       <div class="screens opts">
         <button class="screen-opt focusable" id="optOpen"><svg viewBox="0 0 24 24"><path d="M8 5l11 7-11 7z"/></svg><span><b>Open</b></span></button>
         <button class="screen-opt focusable" id="optMove"><svg viewBox="0 0 24 24"><path d="M5 12h14M8 8l-4 4 4 4M16 8l4 4-4 4"/></svg><span><b>Move</b><small>Use ← → to place it, OK when done</small></span></button>
+        <button class="screen-opt focusable" id="optLock"><svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 018 0v3"/></svg><span><b id="optLockText">Lock with PIN</b><small id="optLockSub"></small></span></button>
         <button class="screen-opt focusable opt-danger" id="optRemove"><svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg><span><b>Remove from Home</b></span></button>
       </div>
       <div class="btns"><button class="focusable ghost" id="optCancel">Cancel</button></div>
+    </div>
+  </div>
+
+  <!-- Who's watching -->
+  <div class="overlay" id="whoDlg" hidden>
+    <div class="dialog who">
+      <div class="dlg-head">
+        <h3>Who's watching?</h3>
+        <p class="muted">Each profile has its own apps, sign-ins and Live TV favourites. Add or change profiles on the phone: ⏻ → Profiles.</p>
+      </div>
+      <div class="who-list" id="whoList"></div>
+      <div class="btns"><button class="focusable ghost" id="whoCancel">Cancel</button></div>
+    </div>
+  </div>
+
+  <!-- PIN -->
+  <div class="overlay" id="pinDlg" hidden>
+    <div class="dialog small pin">
+      <div class="dlg-head">
+        <h3 id="pinTitle">Enter the PIN</h3>
+        <div class="pin-dots" id="pinDots"></div>
+        <p class="muted pin-msg" id="pinMsg"></p>
+      </div>
+      <div class="pin-pad" id="pinPad"></div>
+      <div class="btns"><button class="focusable ghost" id="pinCancel">Cancel</button></div>
     </div>
   </div>
 
